@@ -1,0 +1,18 @@
+{
+    "name": "KuroAka.Editor",
+    "rootNamespace": "KuroAka.Editor",
+    "references": [
+        "GUID:a33f4eb60960d234490e46a349568215"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
