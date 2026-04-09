@@ -11,6 +11,7 @@ namespace KuroAka
         [SerializeField] private string m_executionActionName = "Execution";
         [SerializeField] private string m_rangedAttackActionName = "RangedAttack";
         [SerializeField] private string m_meleeAttackActionName = "MeleeAttack";
+        [SerializeField] private string m_reloadActionName = "Reload";
         [SerializeField] private string m_lookActionName = "Look";
 
         private InputBindingManager m_inputBindingManager;
@@ -21,6 +22,7 @@ namespace KuroAka
         private InputAction m_executionAction;
         private InputAction m_rangedAttackAction;
         private InputAction m_meleeAttackAction;
+        private InputAction m_reloadAction;
         private InputAction m_lookAction;
 
         public Vector2 MoveInput { get; private set; }
@@ -29,7 +31,9 @@ namespace KuroAka
         public bool RopePressed { get; private set; }
         public bool ExecutionPressed { get; private set; }
         public bool RangedAttackPressed { get; private set; }
+        public bool RangedAttackHeld { get; private set; }
         public bool MeleeAttackPressed { get; private set; }
+        public bool ReloadPressed { get; private set; }
 
         private void Awake()
         {
@@ -44,6 +48,7 @@ namespace KuroAka
             m_executionAction = m_inputBindingManager.GetGameplayAction(m_executionActionName);
             m_rangedAttackAction = m_inputBindingManager.GetGameplayAction(m_rangedAttackActionName);
             m_meleeAttackAction = m_inputBindingManager.GetGameplayAction(m_meleeAttackActionName);
+            m_reloadAction = m_inputBindingManager.GetGameplayAction(m_reloadActionName);
             m_lookAction = m_inputBindingManager.GetGameplayAction(m_lookActionName);
 
             m_moveAction.performed += OnMovePerformed;
@@ -52,8 +57,11 @@ namespace KuroAka
             m_jumpAction.canceled += OnJumpCanceled;
             m_ropeAction.performed += OnRopePerformed;
             m_executionAction.performed += OnExecutionPerformed;
+            m_rangedAttackAction.started += OnRangedAttackStarted;
+            m_rangedAttackAction.canceled += OnRangedAttackCanceled;
             m_rangedAttackAction.performed += OnRangedAttackPerformed;
             m_meleeAttackAction.performed += OnMeleeAttackPerformed;
+            m_reloadAction.performed += OnReloadPerformed;
         }
 
         private void OnDisable()
@@ -64,8 +72,11 @@ namespace KuroAka
             m_jumpAction.canceled -= OnJumpCanceled;
             m_ropeAction.performed -= OnRopePerformed;
             m_executionAction.performed -= OnExecutionPerformed;
+            m_rangedAttackAction.started -= OnRangedAttackStarted;
+            m_rangedAttackAction.canceled -= OnRangedAttackCanceled;
             m_rangedAttackAction.performed -= OnRangedAttackPerformed;
             m_meleeAttackAction.performed -= OnMeleeAttackPerformed;
+            m_reloadAction.performed -= OnReloadPerformed;
         }
 
         public void ConsumeOneFrameInputs()
@@ -75,6 +86,7 @@ namespace KuroAka
             ExecutionPressed = false;
             RangedAttackPressed = false;
             MeleeAttackPressed = false;
+            ReloadPressed = false;
         }
 
         public Vector2 ReadLookDelta()
@@ -113,6 +125,17 @@ namespace KuroAka
             ExecutionPressed = true;
         }
 
+        private void OnRangedAttackStarted(InputAction.CallbackContext ctx)
+        {
+            RangedAttackHeld = true;
+            RangedAttackPressed = true;
+        }
+
+        private void OnRangedAttackCanceled(InputAction.CallbackContext ctx)
+        {
+            RangedAttackHeld = false;
+        }
+
         private void OnRangedAttackPerformed(InputAction.CallbackContext ctx)
         {
             RangedAttackPressed = true;
@@ -121,6 +144,11 @@ namespace KuroAka
         private void OnMeleeAttackPerformed(InputAction.CallbackContext ctx)
         {
             MeleeAttackPressed = true;
+        }
+
+        private void OnReloadPerformed(InputAction.CallbackContext ctx)
+        {
+            ReloadPressed = true;
         }
     }
 }

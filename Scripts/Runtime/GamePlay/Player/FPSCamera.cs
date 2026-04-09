@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using UnityEditor.Graphs;
+using UnityEngine;
 
 namespace KuroAka
 {
@@ -26,7 +27,16 @@ namespace KuroAka
         private void Update()
         {
             Vector2 lookDelta = m_playerInputReader.ReadLookDelta();
-            float scale = m_mouseSensitivity * Time.deltaTime;
+
+            float finalSensitivity = m_mouseSensitivity;
+
+            // SettingsManager가 존재하고, 데이터가 있을때만 덮어쓰기
+            if (SettingsManager.Instance != null && SettingsManager.Instance.Play != null)
+            {
+                finalSensitivity = SettingsManager.Instance.Play.MouseSensitivity;
+            }
+
+            float scale = finalSensitivity * Time.deltaTime;
             float yaw = lookDelta.x * scale;
             m_xRotation -= lookDelta.y * scale;
 

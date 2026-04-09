@@ -41,6 +41,7 @@ namespace KuroAka
         void RequestSpecial(SpecialStateId stateId);
         void RequestTraversalExit();
         void RequestSpecialExit();
+        bool TryRequestWallClimbFromAir(PlayerContext ctx);
         bool IsTraversalActive { get; }
         bool IsSpecialActive { get; }
     }
@@ -56,6 +57,10 @@ namespace KuroAka
         Rope = 5,
         Death = 6,
         Execution = 7,
+        RangedAttack = 8,
+        Reload = 9,
+        MeleeAttack = 10,
+        HitReact = 11,
     }
 
     // Context
@@ -65,6 +70,7 @@ namespace KuroAka
     public class PlayerContext
     {
         public FPSPlayerMovement Movement { get; }
+        public FPSPlayerCombat Combat { get; }
         public Animator Animator { get; }
         public IPlayerTransitionBroker TransitionBroker { get; set; }
 
@@ -73,6 +79,7 @@ namespace KuroAka
         public bool JumpPressed { get; set; }
         public bool RangedAttackPressed { get; set; }
         public bool MeleeAttackPressed { get; set; }
+        public bool ReloadPressed { get; set; }
         public bool RopePressed { get; set; }
         public bool ForwardHeld { get; set; }
         public bool WallClimbLockedUntilGrounded { get; set; }
@@ -80,9 +87,10 @@ namespace KuroAka
         public bool ExecutionConsumesMovement { get; set; }
         public Camera AimCamera { get; set; }
 
-        public PlayerContext(FPSPlayerMovement movement, Animator animator)
+        public PlayerContext(FPSPlayerMovement movement, FPSPlayerCombat combat, Animator animator)
         {
             Movement = movement;
+            Combat = combat;
             Animator = animator;
         }
     }

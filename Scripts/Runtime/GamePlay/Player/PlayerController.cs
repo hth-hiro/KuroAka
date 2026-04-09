@@ -6,9 +6,11 @@
 namespace KuroAka
 {
     [RequireComponent(typeof(FPSPlayerMovement))]
+    [RequireComponent(typeof(FPSPlayerCombat))]
     public class PlayerController : MonoBehaviour, IPlayerTransitionBroker
     {
         [SerializeField] private FPSPlayerMovement m_movement;
+        [SerializeField] private FPSPlayerCombat m_combat;
         [SerializeField] private Animator m_animator;
         [SerializeField] private float m_moveDeadzone = 0.1f;
         [SerializeField] private PlayerInputReader m_playerInputReader;
@@ -20,11 +22,11 @@ namespace KuroAka
         private StateMachine<PlayerContext> m_specialSM;
         private PlayerContext m_ctx;
         private bool m_isDead;
-        private LocomotionStateId m_previousLocomotionHint;
         private float m_rangedAttackBufferUntil;
         private float m_meleeAttackBufferUntil;
         private float m_ropeBufferUntil;
         private float m_executionBufferUntil;
+        private float m_reloadBufferUntil;
         private TraversalStateId? m_requestedTraversalState;
         private CombatStateId? m_requestedCombatState;
         private LocomotionStateId? m_requestedLocomotionState;
@@ -48,8 +50,9 @@ namespace KuroAka
             m_inputBindingManager = FindFirstObjectByType<InputBindingManager>();
 
             m_movement = GetComponent<FPSPlayerMovement>();
+            m_combat = GetComponent<FPSPlayerCombat>();
 
-            m_ctx = new PlayerContext(m_movement, m_animator);
+            m_ctx = new PlayerContext(m_movement, m_combat, m_animator);
             m_ctx.TransitionBroker = this;
             m_locomotionSM = new StateMachine<PlayerContext>(m_ctx);
             m_traversalSM = new StateMachine<PlayerContext>(m_ctx);
@@ -137,6 +140,7 @@ namespace KuroAka
             m_ctx.JumpPressed = m_playerInputReader.JumpPressed;
             m_ctx.RangedAttackPressed = m_playerInputReader.RangedAttackPressed;
             m_ctx.MeleeAttackPressed = m_playerInputReader.MeleeAttackPressed;
+            m_ctx.ReloadPressed = m_playerInputReader.ReloadPressed;
             m_ctx.RopePressed = m_playerInputReader.RopePressed;
             m_ctx.ForwardHeld = v.y > 0f;
             m_ctx.AimCamera = Camera.main;
@@ -171,6 +175,11 @@ namespace KuroAka
             if (m_ctx.MeleeAttackPressed)
             {
                 m_meleeAttackBufferUntil = Time.time + 0.12f;
+            }
+
+            if (m_ctx.ReloadPressed)
+            {
+                m_reloadBufferUntil = Time.time + 0.12f;
             }
         }
 
@@ -224,8 +233,13 @@ namespace KuroAka
 
             if (ctx.JumpPressed && ctx.Movement.CanGroundJump)
             {
-                RequestLocomotion(LocomotionStateId.Jump);
+                if (!TryRequestWallClimbFromGroundJump(ctx))
+                {
+                    RequestLocomotion(LocomotionStateId.Jump);
+                }
             }
+
+            ctx.TransitionBroker.TryRequestWallClimbFromAir(ctx);
         }
 
         private void OnIdleExit(PlayerContext ctx)
@@ -248,8 +262,13 @@ namespace KuroAka
 
             if (ctx.JumpPressed && ctx.Movement.CanGroundJump)
             {
-                RequestLocomotion(LocomotionStateId.Jump);
+                if (!TryRequestWallClimbFromGroundJump(ctx))
+                {
+                    RequestLocomotion(LocomotionStateId.Jump);
+                }
             }
+
+            ctx.TransitionBroker.TryRequestWallClimbFromAir(ctx);
         }
 
         private void OnWalkExit(PlayerContext ctx)
@@ -289,6 +308,26 @@ namespace KuroAka
             if (m_traversalSM.IsIn(TraversalStateId.Climb))
             {
                 return (int)AnimatorStateId.Climb;
+            }
+
+            if (m_combatSM.IsIn(CombatStateId.RangedAttack))
+            {
+                return (int)AnimatorStateId.RangedAttack;
+            }
+
+            if (m_combatSM.IsIn(CombatStateId.Reload))
+            {
+                return (int)AnimatorStateId.Reload;
+            }
+
+            if (m_combatSM.IsIn(CombatStateId.MeleeAttack))
+            {
+                return (int)AnimatorStateId.MeleeAttack;
+            }
+
+            if (m_combatSM.IsIn(CombatStateId.HitReact))
+            {
+                return (int)AnimatorStateId.HitReact;
             }
 
             if (m_locomotionSM.IsIn(LocomotionStateId.Jump))
@@ -344,13 +383,38 @@ namespace KuroAka
             if (m_rangedAttackBufferUntil > 0f
                 && Time.time <= m_rangedAttackBufferUntil
                 && !IsTraversalActive
-                && !IsSpecialActive)
+                && !IsSpecialActive
+                && m_ctx.Combat != null
+                && m_ctx.Combat.CanFire())
             {
                 RequestCombat(CombatStateId.RangedAttack);
             }
             else if (m_rangedAttackBufferUntil > 0f && Time.time > m_rangedAttackBufferUntil)
             {
                 m_rangedAttackBufferUntil = 0f;
+            }
+
+            if (m_playerInputReader.RangedAttackHeld
+                && !IsTraversalActive
+                && !IsSpecialActive
+                && m_ctx.Combat != null
+                && m_ctx.Combat.CanFire())
+            {
+                RequestCombat(CombatStateId.RangedAttack);
+            }
+
+            if (m_reloadBufferUntil > 0f
+                && Time.time <= m_reloadBufferUntil
+                && !IsTraversalActive
+                && !IsSpecialActive
+                && m_ctx.Combat != null
+                && m_ctx.Combat.CanStartReload())
+            {
+                RequestCombat(CombatStateId.Reload);
+            }
+            else if (m_reloadBufferUntil > 0f && Time.time > m_reloadBufferUntil)
+            {
+                m_reloadBufferUntil = 0f;
             }
         }
 
@@ -360,26 +424,24 @@ namespace KuroAka
             {
                 m_specialSM.TransitionTo(SpecialStateId.None);
                 m_requestedSpecialExit = false;
-                RequestLocomotion(ResolveLocomotionState(m_previousLocomotionHint));
+                RequestLocomotion(ResolveLocomotionState());
             }
 
             if (m_requestedTraversalExit)
             {
                 m_traversalSM.TransitionTo(TraversalStateId.None);
                 m_requestedTraversalExit = false;
-                RequestLocomotion(ResolveLocomotionState(m_previousLocomotionHint));
+                RequestLocomotion(ResolveLocomotionState());
             }
 
             if (m_requestedSpecialState.HasValue && !IsSpecialActive && !IsTraversalActive)
             {
-                m_previousLocomotionHint = (LocomotionStateId)m_locomotionSM.CurrentId;
                 m_specialSM.TransitionTo(m_requestedSpecialState.Value);
                 m_executionBufferUntil = 0f;
             }
 
             if (m_requestedTraversalState.HasValue && !IsSpecialActive)
             {
-                m_previousLocomotionHint = (LocomotionStateId)m_locomotionSM.CurrentId;
                 m_traversalSM.TransitionTo(m_requestedTraversalState.Value);
                 m_ropeBufferUntil = 0f;
             }
@@ -396,6 +458,11 @@ namespace KuroAka
                 {
                     m_rangedAttackBufferUntil = 0f;
                 }
+
+                if (m_requestedCombatState.Value == CombatStateId.Reload)
+                {
+                    m_reloadBufferUntil = 0f;
+                }
             }
 
             if (m_requestedLocomotionState.HasValue && !IsSpecialActive)
@@ -409,19 +476,45 @@ namespace KuroAka
             m_requestedLocomotionState = null;
         }
 
-        private LocomotionStateId ResolveLocomotionState(LocomotionStateId previousHint)
+        private LocomotionStateId ResolveLocomotionState()
         {
             if (m_ctx.MoveInput.sqrMagnitude > m_moveDeadzone * m_moveDeadzone)
             {
                 return LocomotionStateId.Walk;
             }
 
-            if (previousHint == LocomotionStateId.Walk || previousHint == LocomotionStateId.Jump)
+            return LocomotionStateId.Idle;
+        }
+
+        private bool TryRequestWallClimbFromGroundJump(PlayerContext ctx)
+        {
+            if (!ctx.JumpPressed || !ctx.Movement.CanGroundJump)
             {
-                return previousHint;
+                return false;
             }
 
-            return LocomotionStateId.Idle;
+            if (ctx.WallClimbLockedUntilGrounded)
+            {
+                return false;
+            }
+
+            if (!ctx.ForwardHeld || !ctx.JumpHeld)
+            {
+                return false;
+            }
+
+            if (!ctx.Movement.IsNearClimbableWall())
+            {
+                return false;
+            }
+
+            if (IsSpecialActive || IsTraversalActive)
+            {
+                return false;
+            }
+
+            RequestTraversal(TraversalStateId.Climb);
+            return true;
         }
 
         public void RequestLocomotion(LocomotionStateId stateId)
@@ -452,6 +545,37 @@ namespace KuroAka
         public void RequestSpecialExit()
         {
             m_requestedSpecialExit = true;
+        }
+
+        public bool TryRequestWallClimbFromAir(PlayerContext ctx)
+        {
+            if (ctx.Movement.IsGrounded)
+            {
+                return false;
+            }
+
+            if (ctx.WallClimbLockedUntilGrounded)
+            {
+                return false;
+            }
+
+            if (!ctx.JumpHeld || !ctx.ForwardHeld)
+            {
+                return false;
+            }
+
+            if (!ctx.Movement.IsNearClimbableWall())
+            {
+                return false;
+            }
+
+            if (IsSpecialActive || IsTraversalActive)
+            {
+                return false;
+            }
+
+            RequestTraversal(TraversalStateId.Climb);
+            return true;
         }
 
         public bool IsTraversalActive => m_traversalSM.CurrentId != (int)TraversalStateId.None;

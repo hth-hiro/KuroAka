@@ -11,7 +11,7 @@ namespace KuroAka
         private class BindingItem
         {
             [SerializeField] private string m_actionName;
-            /*[SerializeField] */ private string m_bindingId;
+            [SerializeField] private string m_bindingId;
             [SerializeField] private int m_bindingIndex;
             [SerializeField] private string m_displayName;
             [SerializeField] private TextMeshProUGUI m_actionNameText;

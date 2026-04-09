@@ -147,7 +147,8 @@ namespace KuroAka
 
             if (!m_usePercentDisplay)
             {
-                parsedValue = Mathf.Max(0.0f, rawValue);
+                float maxValue = 100.0f;
+                parsedValue = Mathf.Clamp(rawValue, 0.0f, maxValue);
                 return true;
             }
 

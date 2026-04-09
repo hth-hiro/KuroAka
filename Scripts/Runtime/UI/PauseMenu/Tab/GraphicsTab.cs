@@ -1,5 +1,4 @@
 using System;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -39,31 +38,24 @@ namespace KuroAka
             public int TargetFrameRate;
         }
 
-        [Header("Display Mode")]
-        [SerializeField] private Button m_prevDisplayModeButton;
-        [SerializeField] private Button m_nextDisplayModeButton;
-        [SerializeField] private TextMeshProUGUI m_displayModeValueText;
+        [Header("Option Items")]
+        [SerializeField] private OptionSettingItemUI m_displayModeItem;
+        [SerializeField] private OptionSettingItemUI m_resolutionItem;
+        [SerializeField] private OptionSettingItemUI m_qualityLevelItem;
+        [SerializeField] private OptionSettingItemUI m_vSyncItem;
+        [SerializeField] private OptionSettingItemUI m_targetFrameRateItem;
+
+        [Header("Labels")]
+        [SerializeField] private string m_displayModeLabel = "Display Mode";
+        [SerializeField] private string m_resolutionLabel = "Resolution";
+        [SerializeField] private string m_qualityLevelLabel = "Quality Level";
+        [SerializeField] private string m_vSyncLabel = "VSync";
+        [SerializeField] private string m_targetFrameRateLabel = "Target Frame Rate";
 
         [Header("Resolution")]
-        [SerializeField] private Button m_prevResolutionButton;
-        [SerializeField] private Button m_nextResolutionButton;
-        [SerializeField] private TextMeshProUGUI m_resolutionValueText;
         [SerializeField] private ResolutionOption[] m_resolutionOptions;
 
-        [Header("Quality Level")]
-        [SerializeField] private Button m_prevQualityLevelButton;
-        [SerializeField] private Button m_nextQualityLevelButton;
-        [SerializeField] private TextMeshProUGUI m_qualityLevelValueText;
-
-        [Header("VSync")]
-        [SerializeField] private Button m_prevVSyncButton;
-        [SerializeField] private Button m_nextVSyncButton;
-        [SerializeField] private TextMeshProUGUI m_vSyncValueText;
-
         [Header("Target Frame Rate")]
-        [SerializeField] private Button m_prevTargetFrameRateButton;
-        [SerializeField] private Button m_nextTargetFrameRateButton;
-        [SerializeField] private TextMeshProUGUI m_targetFrameRateValueText;
         [SerializeField] private int[] m_targetFrameRateOptions = { 30, 60, 120, -1 };
 
         [Header("Actions")]
@@ -82,6 +74,12 @@ namespace KuroAka
             new Vector2Int(1280, 720),
             new Vector2Int(1600, 900),
             new Vector2Int(1920, 1080),
+        };
+
+        private readonly string[] m_vSyncLabels =
+        {
+            "Off",
+            "On",
         };
 
         private bool m_isInitialized;
@@ -125,193 +123,74 @@ namespace KuroAka
 
         public void RefreshDisplayMode()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_displayModeValueText == null)
+            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_displayModeItem == null)
             {
                 return;
             }
 
-            m_displayModeValueText.text = GetDisplayModeLabel(SettingsManager.Instance.Graphics.FullscreenMode);
+            m_displayModeItem.Setup(
+                m_displayModeLabel,
+                GetDisplayModeLabels(),
+                GetDisplayModeIndex(SettingsManager.Instance.Graphics.FullscreenMode),
+                OnDisplayModeChanged);
         }
 
         public void RefreshResolution()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_resolutionValueText == null)
+            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_resolutionItem == null)
             {
                 return;
             }
 
             GraphicsSettingsData graphics = SettingsManager.Instance.Graphics;
-            m_resolutionValueText.text = GetResolutionLabel(graphics.ResolutionWidth, graphics.ResolutionHeight);
+            m_resolutionItem.Setup(
+                m_resolutionLabel,
+                GetResolutionLabels(),
+                GetClosestResolutionIndex(graphics.ResolutionWidth, graphics.ResolutionHeight),
+                OnResolutionChanged);
         }
 
         public void RefreshQualityLevel()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_qualityLevelValueText == null)
+            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_qualityLevelItem == null)
             {
                 return;
             }
 
-            int qualityNameCount = QualitySettings.names == null ? 0 : QualitySettings.names.Length;
-            int qualityLevel = Mathf.Clamp(SettingsManager.Instance.Graphics.QualityLevel, 0, Mathf.Max(0, qualityNameCount - 1));
-            if (qualityNameCount > 0)
-            {
-                m_qualityLevelValueText.text = QualitySettings.names[qualityLevel];
-                return;
-            }
+            string[] qualityOptions = GetQualityLevelLabels();
+            int qualityCount = qualityOptions == null ? 0 : qualityOptions.Length;
+            int qualityLevel = Mathf.Clamp(SettingsManager.Instance.Graphics.QualityLevel, 0, Mathf.Max(0, qualityCount - 1));
 
-            m_qualityLevelValueText.text = qualityLevel.ToString();
+            m_qualityLevelItem.Setup(
+                m_qualityLevelLabel,
+                qualityOptions,
+                qualityLevel,
+                OnQualityLevelChanged);
         }
 
         public void RefreshVSync()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_vSyncValueText == null)
+            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_vSyncItem == null)
             {
                 return;
             }
 
-            m_vSyncValueText.text = SettingsManager.Instance.Graphics.VSyncEnabled ? "On" : "Off";
+            int selectedIndex = SettingsManager.Instance.Graphics.VSyncEnabled ? 1 : 0;
+            m_vSyncItem.Setup(m_vSyncLabel, m_vSyncLabels, selectedIndex, OnVSyncChanged);
         }
 
         public void RefreshTargetFrameRate()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_targetFrameRateValueText == null)
+            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_targetFrameRateItem == null)
             {
                 return;
             }
 
-            m_targetFrameRateValueText.text = GetTargetFrameRateLabel(SettingsManager.Instance.Graphics.TargetFrameRate);
-        }
-
-        public void OnClickPrevDisplayMode()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
-            {
-                return;
-            }
-
-            int currentIndex = GetDisplayModeIndex(SettingsManager.Instance.Graphics.FullscreenMode);
-            int nextIndex = GetPrevWrappedIndex(currentIndex, m_displayModeOptions.Length);
-            FullScreenMode nextMode = m_displayModeOptions[nextIndex];
-
-            SettingsManager.Instance.SetFullscreenMode(nextMode);
-            RefreshDisplayMode();
-        }
-
-        public void OnClickNextDisplayMode()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
-            {
-                return;
-            }
-
-            int currentIndex = GetDisplayModeIndex(SettingsManager.Instance.Graphics.FullscreenMode);
-            int nextIndex = GetNextWrappedIndex(currentIndex, m_displayModeOptions.Length);
-            FullScreenMode nextMode = m_displayModeOptions[nextIndex];
-
-            SettingsManager.Instance.SetFullscreenMode(nextMode);
-            RefreshDisplayMode();
-        }
-
-        public void OnClickPrevResolution()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
-            {
-                return;
-            }
-
-            GraphicsSettingsData graphics = SettingsManager.Instance.Graphics;
-            int resolutionCount = GetResolutionOptionCount();
-            int currentIndex = GetClosestResolutionIndex(graphics.ResolutionWidth, graphics.ResolutionHeight);
-            int nextIndex = GetPrevWrappedIndex(currentIndex, resolutionCount);
-            Vector2Int nextResolution = GetResolutionOption(nextIndex);
-
-            SettingsManager.Instance.SetResolution(nextResolution.x, nextResolution.y);
-            RefreshResolution();
-        }
-
-        public void OnClickNextResolution()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
-            {
-                return;
-            }
-
-            GraphicsSettingsData graphics = SettingsManager.Instance.Graphics;
-            int resolutionCount = GetResolutionOptionCount();
-            int currentIndex = GetClosestResolutionIndex(graphics.ResolutionWidth, graphics.ResolutionHeight);
-            int nextIndex = GetNextWrappedIndex(currentIndex, resolutionCount);
-            Vector2Int nextResolution = GetResolutionOption(nextIndex);
-
-            SettingsManager.Instance.SetResolution(nextResolution.x, nextResolution.y);
-            RefreshResolution();
-        }
-
-        public void OnClickPrevQualityLevel()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
-            {
-                return;
-            }
-
-            int qualityCount = QualitySettings.names == null || QualitySettings.names.Length == 0 ? 0 : QualitySettings.names.Length;
-            int nextIndex = GetPrevWrappedIndex(SettingsManager.Instance.Graphics.QualityLevel, qualityCount);
-
-            SettingsManager.Instance.SetQualityLevel(nextIndex);
-            RefreshQualityLevel();
-        }
-
-        public void OnClickNextQualityLevel()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
-            {
-                return;
-            }
-
-            int qualityCount = QualitySettings.names == null || QualitySettings.names.Length == 0 ? 0 : QualitySettings.names.Length;
-            int nextIndex = GetNextWrappedIndex(SettingsManager.Instance.Graphics.QualityLevel, qualityCount);
-
-            SettingsManager.Instance.SetQualityLevel(nextIndex);
-            RefreshQualityLevel();
-        }
-
-        public void OnClickPrevVSync()
-        {
-            ToggleVSync();
-        }
-
-        public void OnClickNextVSync()
-        {
-            ToggleVSync();
-        }
-
-        public void OnClickPrevTargetFrameRate()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_targetFrameRateOptions == null || m_targetFrameRateOptions.Length == 0)
-            {
-                return;
-            }
-
-            int currentIndex = GetTargetFrameRateIndex(SettingsManager.Instance.Graphics.TargetFrameRate);
-            int nextIndex = GetPrevWrappedIndex(currentIndex, m_targetFrameRateOptions.Length);
-            int targetFrameRate = m_targetFrameRateOptions[nextIndex];
-
-            SettingsManager.Instance.SetTargetFrameRate(targetFrameRate);
-            RefreshTargetFrameRate();
-        }
-
-        public void OnClickNextTargetFrameRate()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_targetFrameRateOptions == null || m_targetFrameRateOptions.Length == 0)
-            {
-                return;
-            }
-
-            int currentIndex = GetTargetFrameRateIndex(SettingsManager.Instance.Graphics.TargetFrameRate);
-            int nextIndex = GetNextWrappedIndex(currentIndex, m_targetFrameRateOptions.Length);
-            int targetFrameRate = m_targetFrameRateOptions[nextIndex];
-
-            SettingsManager.Instance.SetTargetFrameRate(targetFrameRate);
-            RefreshTargetFrameRate();
+            m_targetFrameRateItem.Setup(
+                m_targetFrameRateLabel,
+                GetTargetFrameRateLabels(),
+                GetTargetFrameRateIndex(SettingsManager.Instance.Graphics.TargetFrameRate),
+                OnTargetFrameRateChanged);
         }
 
         public void OnClickApply()
@@ -368,16 +247,6 @@ namespace KuroAka
 
         private void Initialize()
         {
-            BindButton(m_prevDisplayModeButton, OnClickPrevDisplayMode);
-            BindButton(m_nextDisplayModeButton, OnClickNextDisplayMode);
-            BindButton(m_prevResolutionButton, OnClickPrevResolution);
-            BindButton(m_nextResolutionButton, OnClickNextResolution);
-            BindButton(m_prevQualityLevelButton, OnClickPrevQualityLevel);
-            BindButton(m_nextQualityLevelButton, OnClickNextQualityLevel);
-            BindButton(m_prevVSyncButton, OnClickPrevVSync);
-            BindButton(m_nextVSyncButton, OnClickNextVSync);
-            BindButton(m_prevTargetFrameRateButton, OnClickPrevTargetFrameRate);
-            BindButton(m_nextTargetFrameRateButton, OnClickNextTargetFrameRate);
             BindButton(m_applyButton, OnClickApply);
             BindButton(m_resetButton, OnClickReset);
         }
@@ -391,6 +260,62 @@ namespace KuroAka
 
             button.onClick.RemoveListener(callback);
             button.onClick.AddListener(callback);
+        }
+
+        private void OnDisplayModeChanged(int selectedIndex)
+        {
+            if (SettingsManager.Instance == null || selectedIndex < 0 || selectedIndex >= m_displayModeOptions.Length)
+            {
+                return;
+            }
+
+            SettingsManager.Instance.SetFullscreenMode(m_displayModeOptions[selectedIndex]);
+            RefreshDisplayMode();
+        }
+
+        private void OnResolutionChanged(int selectedIndex)
+        {
+            if (SettingsManager.Instance == null)
+            {
+                return;
+            }
+
+            Vector2Int resolution = GetResolutionOption(selectedIndex);
+            SettingsManager.Instance.SetResolution(resolution.x, resolution.y);
+            RefreshResolution();
+        }
+
+        private void OnQualityLevelChanged(int selectedIndex)
+        {
+            if (SettingsManager.Instance == null)
+            {
+                return;
+            }
+
+            SettingsManager.Instance.SetQualityLevel(selectedIndex);
+            RefreshQualityLevel();
+        }
+
+        private void OnVSyncChanged(int selectedIndex)
+        {
+            if (SettingsManager.Instance == null)
+            {
+                return;
+            }
+
+            SettingsManager.Instance.SetVSyncEnabled(selectedIndex > 0);
+            RefreshVSync();
+        }
+
+        private void OnTargetFrameRateChanged(int selectedIndex)
+        {
+            if (SettingsManager.Instance == null || m_targetFrameRateOptions == null || selectedIndex < 0 || selectedIndex >= m_targetFrameRateOptions.Length)
+            {
+                return;
+            }
+
+            SettingsManager.Instance.SetTargetFrameRate(m_targetFrameRateOptions[selectedIndex]);
+            RefreshTargetFrameRate();
         }
 
         private void ApplyCurrentGraphicsState()
@@ -478,16 +403,55 @@ namespace KuroAka
                 && left.TargetFrameRate == right.TargetFrameRate;
         }
 
-        private void ToggleVSync()
+        private string[] GetDisplayModeLabels()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
+            string[] labels = new string[m_displayModeOptions.Length];
+            for (int i = 0; i < m_displayModeOptions.Length; i++)
             {
-                return;
+                labels[i] = GetDisplayModeLabel(m_displayModeOptions[i]);
             }
 
-            bool nextValue = !SettingsManager.Instance.Graphics.VSyncEnabled;
-            SettingsManager.Instance.SetVSyncEnabled(nextValue);
-            RefreshVSync();
+            return labels;
+        }
+
+        private string[] GetResolutionLabels()
+        {
+            int optionCount = GetResolutionOptionCount();
+            string[] labels = new string[optionCount];
+            for (int i = 0; i < optionCount; i++)
+            {
+                Vector2Int resolution = GetResolutionOption(i);
+                labels[i] = GetResolutionLabel(resolution.x, resolution.y);
+            }
+
+            return labels;
+        }
+
+        private string[] GetQualityLevelLabels()
+        {
+            string[] qualityNames = QualitySettings.names;
+            if (qualityNames == null || qualityNames.Length == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            return qualityNames;
+        }
+
+        private string[] GetTargetFrameRateLabels()
+        {
+            if (m_targetFrameRateOptions == null || m_targetFrameRateOptions.Length == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            string[] labels = new string[m_targetFrameRateOptions.Length];
+            for (int i = 0; i < m_targetFrameRateOptions.Length; i++)
+            {
+                labels[i] = GetTargetFrameRateLabel(m_targetFrameRateOptions[i]);
+            }
+
+            return labels;
         }
 
         private string GetDisplayModeLabel(FullScreenMode fullScreenMode)
@@ -551,13 +515,20 @@ namespace KuroAka
 
         private Vector2Int GetResolutionOption(int index)
         {
+            int optionCount = GetResolutionOptionCount();
+            if (optionCount <= 0)
+            {
+                return Vector2Int.zero;
+            }
+
+            int safeIndex = Mathf.Clamp(index, 0, optionCount - 1);
             if (HasCustomResolutionOptions())
             {
-                ResolutionOption resolutionOption = m_resolutionOptions[index];
+                ResolutionOption resolutionOption = m_resolutionOptions[safeIndex];
                 return new Vector2Int(resolutionOption.Width, resolutionOption.Height);
             }
 
-            return m_defaultResolutionOptions[index];
+            return m_defaultResolutionOptions[safeIndex];
         }
 
         private bool HasCustomResolutionOptions()
@@ -619,26 +590,6 @@ namespace KuroAka
             }
 
             return 0;
-        }
-
-        private int GetPrevWrappedIndex(int currentIndex, int count)
-        {
-            if (count <= 0)
-            {
-                return 0;
-            }
-
-            return (currentIndex - 1 + count) % count;
-        }
-
-        private int GetNextWrappedIndex(int currentIndex, int count)
-        {
-            if (count <= 0)
-            {
-                return 0;
-            }
-
-            return (currentIndex + 1) % count;
         }
     }
 }

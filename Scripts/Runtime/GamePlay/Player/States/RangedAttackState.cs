@@ -4,9 +4,13 @@ namespace KuroAka
 {
     public class RangedAttackState : IState<PlayerContext>
     {
+        private static readonly int s_rangedAttackTrigger = Animator.StringToHash("RangedAttack");
+
         public void OnEnter(PlayerContext owner)
         {
             KuLogger.Log("[Player] Enter RangedAttack");
+            owner.Animator.SetTrigger(s_rangedAttackTrigger);
+            owner.Combat.TryFire(owner.AimCamera);
         }
 
         public void OnUpdate(PlayerContext owner)

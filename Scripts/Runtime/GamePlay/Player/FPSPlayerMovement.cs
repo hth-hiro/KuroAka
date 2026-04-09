@@ -46,11 +46,9 @@ namespace KuroAka
         [Header("Vault Detection")]
         [SerializeField] private VaultConfig m_vaultConfig = new VaultConfig
         {
-            RayHeightOffset = 0.5f,
             RayForwardOffset = 0.4f,
             RayDownDistance = 1.2f,
             LandEpsilon = 0.05f,
-            ClipDuration = 1.1f,
         };
 
         [Header("Rope Skill")]
@@ -154,6 +152,8 @@ namespace KuroAka
                     // Keep slight contact with wall while moving mostly upward.
                     climbMove += -m_lastWallNormal * (m_climbConfig.ClimbStickSpeed * dt);
                 }
+
+                KuLogger.Log(climbMove);
 
                 CollisionFlags flags = m_characterController.Move(climbMove);
                 m_hitCeilingThisFrame = (flags & CollisionFlags.Above) != 0;
@@ -295,94 +295,44 @@ namespace KuroAka
 
         public bool IsNearClimbableWall()
         {
-            Vector3 baseOrigin = transform.position + m_characterController.center;
-            float halfHeight = Mathf.Max(0.1f, m_characterController.height * 0.5f);
-            Vector3[] origins =
-            {
-                baseOrigin,
-                baseOrigin + Vector3.up * (halfHeight * 0.35f),
-            };
-
-            float bestFacing = float.NegativeInfinity;
-            Vector3 bestNormal = Vector3.zero;
-            bool found = false;
-
-            for (int i = 0; i < origins.Length; i++)
-            {
-                int hitCount = Physics.RaycastNonAlloc(
-                    origins[i],
-                    transform.forward,
-                    m_wallHits,
-                    m_climbConfig.WallCheckDistance,
-                    m_climbConfig.ClimbableMask,
-                    QueryTriggerInteraction.Ignore
-                );
-
-                for (int h = 0; h < hitCount; h++)
-                {
-                    RaycastHit hit = m_wallHits[h];
-                    float facing = Vector3.Dot(transform.forward, -hit.normal);
-
-                    if (facing < m_climbConfig.WallMinFacingDot || facing <= bestFacing)
-                    {
-                        continue;
-                    }
-
-                    bestFacing = facing;
-                    bestNormal = hit.normal;
-                    found = true;
-                }
-            }
-
-            if (found)
-            {
-                m_lastWallNormal = bestNormal;
-            }
-            else
-            {
-                m_lastWallNormal = Vector3.zero;
-            }
-
-            return found;
+            Vector3 capsuleCenter = transform.position + transform.TransformVector(m_characterController.center);
+            return TryClimbWallForwardRay(capsuleCenter);
         }
 
         public bool IsNearClimbableWallUpperBody()
         {
-            Vector3 baseOrigin = transform.position;
-            float halfHeight = Mathf.Max(0.1f, m_characterController.height * 0.5f);
-            Vector3[] origins =
-            {
-                baseOrigin + Vector3.up * halfHeight * 1.6f,
-            };
+            Vector3 topOrigin = GetCapsuleTopHemisphere(m_characterController.height);
+            return TryClimbWallForwardRay(topOrigin);
+        }
+
+        private bool TryClimbWallForwardRay(Vector3 origin)
+        {
+            int hitCount = Physics.RaycastNonAlloc(
+                origin,
+                transform.forward,
+                m_wallHits,
+                m_climbConfig.WallCheckDistance,
+                m_climbConfig.ClimbableMask,
+                QueryTriggerInteraction.Ignore
+            );
 
             float bestFacing = float.NegativeInfinity;
             Vector3 bestNormal = Vector3.zero;
             bool found = false;
 
-            for (int i = 0; i < origins.Length; i++)
+            for (int h = 0; h < hitCount; h++)
             {
-                int hitCount = Physics.RaycastNonAlloc(
-                    origins[i],
-                    transform.forward,
-                    m_wallHits,
-                    m_climbConfig.WallCheckDistance,
-                    m_climbConfig.ClimbableMask,
-                    QueryTriggerInteraction.Ignore
-                );
+                RaycastHit hit = m_wallHits[h];
+                float facing = Vector3.Dot(transform.forward, -hit.normal);
 
-                for (int h = 0; h < hitCount; h++)
+                if (facing < m_climbConfig.WallMinFacingDot || facing <= bestFacing)
                 {
-                    RaycastHit hit = m_wallHits[h];
-                    float facing = Vector3.Dot(transform.forward, -hit.normal);
-                    if (facing < m_climbConfig.WallMinFacingDot || facing <= bestFacing)
-                    {
-                        continue;
-                    }
-
-                    bestFacing = facing;
-                    bestNormal = hit.normal;
-                    found = true;
+                    continue;
                 }
+
+                bestFacing = facing;
+                bestNormal = hit.normal;
+                found = true;
             }
 
             if (found)
@@ -401,11 +351,17 @@ namespace KuroAka
         {
             landPoint = Vector3.zero;
 
-            Vector3 wallDir = (m_lastWallNormal == Vector3.zero) ? transform.forward : -m_lastWallNormal;
-            float halfHeight = m_characterController.height * 0.5f;
-            Vector3 rayOrigin = transform.position
-                + Vector3.up * (halfHeight + m_vaultConfig.RayHeightOffset)
-                + wallDir * m_vaultConfig.RayForwardOffset;
+            Vector3 towardFarSide = (m_lastWallNormal == Vector3.zero) ? transform.forward : -m_lastWallNormal;
+            Vector3 horizontalExit = Vector3.ProjectOnPlane(towardFarSide, transform.up);
+            if (horizontalExit.sqrMagnitude < 0.0001f)
+            {
+                horizontalExit = Vector3.ProjectOnPlane(transform.forward, transform.up);
+            }
+
+            horizontalExit.Normalize();
+
+            Vector3 rayOrigin = GetCapsuleTopHemisphere(m_characterController.height)
+                + horizontalExit * m_vaultConfig.RayForwardOffset;
 
             if (Physics.Raycast(
                     rayOrigin,

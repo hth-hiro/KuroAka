@@ -26,13 +26,8 @@ namespace KuroAka
         {
             ctx.Movement.RequestAirMove();
 
-            if (ctx.JumpHeld
-                && ctx.ForwardHeld
-                && !ctx.WallClimbLockedUntilGrounded
-                && !ctx.Movement.IsGrounded
-                && ctx.Movement.IsNearClimbableWall())
+            if (ctx.TransitionBroker.TryRequestWallClimbFromAir(ctx))
             {
-                ctx.TransitionBroker.RequestTraversal(TraversalStateId.Climb);
                 return;
             }
 

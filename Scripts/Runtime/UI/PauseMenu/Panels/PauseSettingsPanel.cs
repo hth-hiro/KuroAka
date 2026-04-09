@@ -1,12 +1,20 @@
-﻿using UnityEngine;
+using UnityEngine;
 using TMPro;
 
 namespace KuroAka
 {
     public class PauseSettingsPanel : MonoBehaviour
     {
+        private enum TabType
+        {
+            Graphics,
+            Audio,
+            Gameplay,
+            Control,
+        }
+
         [SerializeField] private GraphicsTab m_graphicsTab;
-        [SerializeField] private GameObject m_audioTab;
+        [SerializeField] private AudioTab m_audioTab;
         [SerializeField] private GameplayTab m_gameplayTab;
         [SerializeField] private ControlTab m_controlTab;
         [SerializeField] private PauseMenuManager m_pauseMenuManager;
@@ -25,43 +33,27 @@ namespace KuroAka
 
         public void ResetToDefault()
         {
-            ShowGraphics();
+            ShowTab(TabType.Graphics);
         }
 
         public void ShowGraphics()
         {
-            SetPanelState(m_graphicsTab != null ? m_graphicsTab.gameObject : null, true);
-            SetPanelState(m_audioTab, false);
-            SetPanelState(m_gameplayTab != null ? m_gameplayTab.gameObject : null, false);
-            SetPanelState(m_controlTab != null ? m_controlTab.gameObject : null, false);
-            UpdateLabelState(m_graphicsLabel);
+            RequestSwitchTab(TabType.Graphics);
         }
 
         public void ShowAudio()
         {
-            SetPanelState(m_graphicsTab != null ? m_graphicsTab.gameObject : null, false);
-            SetPanelState(m_audioTab, true);
-            SetPanelState(m_gameplayTab != null ? m_gameplayTab.gameObject : null, false);
-            SetPanelState(m_controlTab != null ? m_controlTab.gameObject : null, false);
-            UpdateLabelState(m_audioLabel);
+            RequestSwitchTab(TabType.Audio);
         }
 
         public void ShowGameplay()
         {
-            SetPanelState(m_graphicsTab != null ? m_graphicsTab.gameObject : null, false);
-            SetPanelState(m_audioTab, false);
-            SetPanelState(m_gameplayTab != null ? m_gameplayTab.gameObject : null, true);
-            SetPanelState(m_controlTab != null ? m_controlTab.gameObject : null, false);
-            UpdateLabelState(m_gameplayLabel);
+            RequestSwitchTab(TabType.Gameplay);
         }
 
         public void ShowControl()
         {
-            SetPanelState(m_graphicsTab != null ? m_graphicsTab.gameObject : null, false);
-            SetPanelState(m_audioTab, false);
-            SetPanelState(m_gameplayTab != null ? m_gameplayTab.gameObject : null, false);
-            SetPanelState(m_controlTab != null ? m_controlTab.gameObject : null, true);
-            UpdateLabelState(m_controlLabel);
+            RequestSwitchTab(TabType.Control);
         }
 
         public void OnGraphicsChanged(bool isOn)
@@ -106,7 +98,7 @@ namespace KuroAka
 
         public void OnClickBack()
         {
-            if (m_graphicsTab != null && m_graphicsTab.gameObject.activeSelf)
+            if (IsGraphicsTabActive())
             {
                 m_graphicsTab.RequestClose(m_confirmPopup, CloseSettingsPanel);
                 return;
@@ -114,6 +106,73 @@ namespace KuroAka
 
             SaveCurrentSettings();
             CloseSettingsPanel();
+        }
+
+        private void RequestSwitchTab(TabType tabType)
+        {
+            if (IsTabActive(tabType))
+            {
+                return;
+            }
+
+            if (ShouldRequestGraphicsClose(tabType))
+            {
+                m_graphicsTab.RequestClose(m_confirmPopup, () => ShowTab(tabType));
+                return;
+            }
+
+            ShowTab(tabType);
+        }
+
+        private void ShowTab(TabType tabType)
+        {
+            SetPanelState(m_graphicsTab != null ? m_graphicsTab.gameObject : null, tabType == TabType.Graphics);
+            SetPanelState(m_audioTab != null ? m_audioTab.gameObject : null, tabType == TabType.Audio);
+            SetPanelState(m_gameplayTab != null ? m_gameplayTab.gameObject : null, tabType == TabType.Gameplay);
+            SetPanelState(m_controlTab != null ? m_controlTab.gameObject : null, tabType == TabType.Control);
+
+            switch (tabType)
+            {
+                case TabType.Graphics:
+                    UpdateLabelState(m_graphicsLabel);
+                    break;
+                case TabType.Audio:
+                    UpdateLabelState(m_audioLabel);
+                    break;
+                case TabType.Gameplay:
+                    UpdateLabelState(m_gameplayLabel);
+                    break;
+                case TabType.Control:
+                    UpdateLabelState(m_controlLabel);
+                    break;
+            }
+        }
+
+        private bool ShouldRequestGraphicsClose(TabType nextTabType)
+        {
+            return nextTabType != TabType.Graphics && IsGraphicsTabActive();
+        }
+
+        private bool IsGraphicsTabActive()
+        {
+            return m_graphicsTab != null && m_graphicsTab.gameObject.activeSelf;
+        }
+
+        private bool IsTabActive(TabType tabType)
+        {
+            switch (tabType)
+            {
+                case TabType.Graphics:
+                    return m_graphicsTab != null && m_graphicsTab.gameObject.activeSelf;
+                case TabType.Audio:
+                    return m_audioTab != null && m_audioTab.gameObject.activeSelf;
+                case TabType.Gameplay:
+                    return m_gameplayTab != null && m_gameplayTab.gameObject.activeSelf;
+                case TabType.Control:
+                    return m_controlTab != null && m_controlTab.gameObject.activeSelf;
+                default:
+                    return false;
+            }
         }
 
         private void SaveCurrentSettings()
