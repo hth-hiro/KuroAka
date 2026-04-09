@@ -1,0 +1,460 @@
+﻿using UnityEngine;
+
+// PlayerController
+// MonoBehaviour. 조립과 입력 처리만 담당
+// 상태 로직은 없음
+namespace KuroAka
+{
+    [RequireComponent(typeof(FPSPlayerMovement))]
+    public class PlayerController : MonoBehaviour, IPlayerTransitionBroker
+    {
+        [SerializeField] private FPSPlayerMovement m_movement;
+        [SerializeField] private Animator m_animator;
+        [SerializeField] private float m_moveDeadzone = 0.1f;
+        [SerializeField] private PlayerInputReader m_playerInputReader;
+
+        private InputBindingManager m_inputBindingManager;
+        private StateMachine<PlayerContext> m_locomotionSM;
+        private StateMachine<PlayerContext> m_traversalSM;
+        private StateMachine<PlayerContext> m_combatSM;
+        private StateMachine<PlayerContext> m_specialSM;
+        private PlayerContext m_ctx;
+        private bool m_isDead;
+        private LocomotionStateId m_previousLocomotionHint;
+        private float m_rangedAttackBufferUntil;
+        private float m_meleeAttackBufferUntil;
+        private float m_ropeBufferUntil;
+        private float m_executionBufferUntil;
+        private TraversalStateId? m_requestedTraversalState;
+        private CombatStateId? m_requestedCombatState;
+        private LocomotionStateId? m_requestedLocomotionState;
+        private SpecialStateId? m_requestedSpecialState;
+        private bool m_requestedTraversalExit;
+        private bool m_requestedSpecialExit;
+
+        private static class AnimParams
+        {
+            public static readonly int s_state = Animator.StringToHash("State");
+            public static readonly int s_speed = Animator.StringToHash("Speed");
+            public static readonly int s_isGrounded = Animator.StringToHash("IsGrounded");
+            public static readonly int s_isClimbing = Animator.StringToHash("IsClimbing");
+            public static readonly int s_isVaulting = Animator.StringToHash("IsVaulting");
+            public static readonly int s_jump = Animator.StringToHash("Jump");
+            public static readonly int s_death = Animator.StringToHash("Death");
+        }
+
+        private void Awake()
+        {
+            m_inputBindingManager = FindFirstObjectByType<InputBindingManager>();
+
+            m_movement = GetComponent<FPSPlayerMovement>();
+
+            m_ctx = new PlayerContext(m_movement, m_animator);
+            m_ctx.TransitionBroker = this;
+            m_locomotionSM = new StateMachine<PlayerContext>(m_ctx);
+            m_traversalSM = new StateMachine<PlayerContext>(m_ctx);
+            m_combatSM = new StateMachine<PlayerContext>(m_ctx);
+            m_specialSM = new StateMachine<PlayerContext>(m_ctx);
+
+            RegisterStates();
+
+            m_locomotionSM.Start(LocomotionStateId.Idle);
+            m_traversalSM.Start(TraversalStateId.None);
+            m_combatSM.Start(CombatStateId.None);
+            m_specialSM.Start(SpecialStateId.None);
+        }
+
+        private void Start()
+        {
+            m_inputBindingManager.SetContext(InputContextType.Gameplay);
+        }
+
+        private void Update()
+        {
+            if (m_isDead)
+            {
+                return;
+            }
+
+            ApplyInputFromReader();
+            ApplyBufferedIntents();
+            ResolveBrokerRequests();
+
+            m_ctx.Movement.BeginFrame();
+            m_locomotionSM.Update();
+            m_traversalSM.Update();
+            m_combatSM.Update();
+            m_specialSM.Update();
+            ResolveBrokerRequests();
+
+            // Vault는 Animator 루트모션(OnAnimatorMove)이 이동을 담당한다.
+            // 여기서 중력/코드 이동을 함께 적용하면 아래로 끌려 떨어질 수 있다.
+            if (!m_traversalSM.IsIn(TraversalStateId.Vault)
+                && !m_ctx.RopeConsumesMovement
+                && !m_ctx.ExecutionConsumesMovement)
+            {
+                m_ctx.Movement.ApplyMovement();
+            }
+
+            UpdateAnimator();
+            m_playerInputReader.ConsumeOneFrameInputs();
+        }
+
+        public void HandleAnimatorMove(Animator sourceAnimator)
+        {
+            if (!m_traversalSM.IsIn(TraversalStateId.Vault))
+            {
+                return;
+            }
+
+            m_ctx.Movement.ApplyRootMotionDelta(sourceAnimator.deltaPosition);
+        }
+
+        // 외부 이벤트 (데미지, 낙사 등)
+        // HP 가 0 이 됐을 때 외부(DamageSystem 등)에서 호출
+        public void OnDead()
+        {
+            m_isDead = true;
+            KuLogger.Log("[Player] Enter Death");
+            m_ctx.Animator.SetInteger(AnimParams.s_state, (int)AnimatorStateId.Death);
+            m_ctx.Animator.SetTrigger(AnimParams.s_death);
+            enabled = false;
+        }
+
+        private void ApplyInputFromReader()
+        {
+            Vector2 v = m_playerInputReader.MoveInput;
+
+            // 데드존 처리(전이 흔들림 방지)
+            if (v.sqrMagnitude <= m_moveDeadzone * m_moveDeadzone)
+            {
+                v = Vector2.zero;
+            }
+
+            m_ctx.MoveInput = v;
+            m_ctx.Movement.SetMoveInput(v);
+            m_ctx.JumpHeld = m_playerInputReader.JumpHeld;
+            m_ctx.JumpPressed = m_playerInputReader.JumpPressed;
+            m_ctx.RangedAttackPressed = m_playerInputReader.RangedAttackPressed;
+            m_ctx.MeleeAttackPressed = m_playerInputReader.MeleeAttackPressed;
+            m_ctx.RopePressed = m_playerInputReader.RopePressed;
+            m_ctx.ForwardHeld = v.y > 0f;
+            m_ctx.AimCamera = Camera.main;
+
+            if (m_ctx.Movement.IsGrounded)
+            {
+                m_ctx.WallClimbLockedUntilGrounded = false;
+            }
+
+            if (m_traversalSM.IsIn(TraversalStateId.Vault))
+            {
+                return;
+            }
+
+            if (m_playerInputReader.ExecutionPressed
+                && m_ctx.Movement.IsExecutionReady
+                && !IsTraversalActive)
+            {
+                m_executionBufferUntil = Time.time + 0.15f;
+            }
+
+            if (m_ctx.RopePressed && !IsSpecialActive)
+            {
+                m_ropeBufferUntil = Time.time + 0.12f;
+            }
+
+            if (m_ctx.RangedAttackPressed)
+            {
+                m_rangedAttackBufferUntil = Time.time + 0.12f;
+            }
+
+            if (m_ctx.MeleeAttackPressed)
+            {
+                m_meleeAttackBufferUntil = Time.time + 0.12f;
+            }
+        }
+
+        private void RegisterStates()
+        {
+            // 상태 등록
+            // Idle/Walk/Death 는 단순해서 InlineState 로 처리
+            m_locomotionSM.Register(LocomotionStateId.Idle, new InlineState<PlayerContext>(
+                onEnter: OnIdleEnter,
+                onUpdate: OnIdleUpdate,
+                onExit: OnIdleExit,
+                canTransition: _ => true));
+
+            m_locomotionSM.Register(LocomotionStateId.Walk, new InlineState<PlayerContext>(
+                onEnter: OnWalkEnter,
+                onUpdate: OnWalkUpdate,
+                onExit: OnWalkExit,
+                canTransition: _ => true));
+
+            // Jump/Climb are logic-heavy states.
+            m_locomotionSM.Register(LocomotionStateId.Jump, new JumpState());
+
+            m_traversalSM.Register(TraversalStateId.None, new InlineState<PlayerContext>());
+            m_traversalSM.Register(TraversalStateId.Climb, new ClimbState());
+            m_traversalSM.Register(TraversalStateId.Vault, new VaultState());
+            m_traversalSM.Register(TraversalStateId.Rope, new RopeState());
+
+            m_combatSM.Register(CombatStateId.None, new InlineState<PlayerContext>());
+            m_combatSM.Register(CombatStateId.MeleeAttack, new MeleeAttackState());
+            m_combatSM.Register(CombatStateId.RangedAttack, new RangedAttackState());
+            m_combatSM.Register(CombatStateId.Reload, new ReloadState());
+            m_combatSM.Register(CombatStateId.HitReact, new HitReactState());
+
+            m_specialSM.Register(SpecialStateId.None, new InlineState<PlayerContext>());
+            m_specialSM.Register(SpecialStateId.Execution, new ExecutionState());
+        }
+
+        private void OnIdleEnter(PlayerContext ctx)
+        {
+            KuLogger.Log("[Player] Enter Idle");
+            ctx.Animator.ResetTrigger(AnimParams.s_jump);
+        }
+
+        // InlineState 용 콜백함수
+        private void OnIdleUpdate(PlayerContext ctx)
+        {
+            if (ctx.MoveInput.sqrMagnitude > m_moveDeadzone * m_moveDeadzone)
+            {
+                RequestLocomotion(LocomotionStateId.Walk);
+            }
+
+            if (ctx.JumpPressed && ctx.Movement.CanGroundJump)
+            {
+                RequestLocomotion(LocomotionStateId.Jump);
+            }
+        }
+
+        private void OnIdleExit(PlayerContext ctx)
+        {
+            KuLogger.Log("[Player] Exit Idle");
+        }
+
+        private void OnWalkEnter(PlayerContext ctx)
+        {
+            KuLogger.Log("[Player] Enter Walk");
+        }
+
+        private void OnWalkUpdate(PlayerContext ctx)
+        {
+            ctx.Movement.RequestWalkMove();
+            if (ctx.MoveInput.sqrMagnitude <= m_moveDeadzone * m_moveDeadzone)
+            {
+                RequestLocomotion(LocomotionStateId.Idle);
+            }
+
+            if (ctx.JumpPressed && ctx.Movement.CanGroundJump)
+            {
+                RequestLocomotion(LocomotionStateId.Jump);
+            }
+        }
+
+        private void OnWalkExit(PlayerContext ctx)
+        {
+            KuLogger.Log("[Player] Exit Walk");
+        }
+
+        private void UpdateAnimator()
+        {
+            m_ctx.Animator.SetInteger(AnimParams.s_state, ResolveAnimatorState());
+
+            Vector2 move = m_ctx.MoveInput;
+            m_ctx.Animator.SetFloat(AnimParams.s_speed, Mathf.Clamp01(move.magnitude));
+
+            m_ctx.Animator.SetBool(AnimParams.s_isGrounded, m_ctx.Movement.IsGrounded);
+            m_ctx.Animator.SetBool(AnimParams.s_isClimbing, m_traversalSM.IsIn(TraversalStateId.Climb));
+            m_ctx.Animator.SetBool(AnimParams.s_isVaulting, m_traversalSM.IsIn(TraversalStateId.Vault));
+        }
+
+        private int ResolveAnimatorState()
+        {
+            if (m_specialSM.IsIn(SpecialStateId.Execution))
+            {
+                return (int)AnimatorStateId.Execution;
+            }
+
+            if (m_traversalSM.IsIn(TraversalStateId.Rope))
+            {
+                return (int)AnimatorStateId.Rope;
+            }
+
+            if (m_traversalSM.IsIn(TraversalStateId.Vault))
+            {
+                return (int)AnimatorStateId.Vault;
+            }
+
+            if (m_traversalSM.IsIn(TraversalStateId.Climb))
+            {
+                return (int)AnimatorStateId.Climb;
+            }
+
+            if (m_locomotionSM.IsIn(LocomotionStateId.Jump))
+            {
+                return (int)AnimatorStateId.Jump;
+            }
+
+            if (m_locomotionSM.IsIn(LocomotionStateId.Walk))
+            {
+                return (int)AnimatorStateId.Walk;
+            }
+
+            return (int)AnimatorStateId.Idle;
+        }
+
+        private void ApplyBufferedIntents()
+        {
+            if (m_executionBufferUntil > 0f
+                && Time.time <= m_executionBufferUntil
+                && !IsSpecialActive
+                && !IsTraversalActive)
+            {
+                RequestSpecial(SpecialStateId.Execution);
+            }
+            else if (m_executionBufferUntil > 0f && Time.time > m_executionBufferUntil)
+            {
+                m_executionBufferUntil = 0f;
+            }
+
+            if (m_ropeBufferUntil > 0f
+                && Time.time <= m_ropeBufferUntil
+                && !IsSpecialActive)
+            {
+                RequestTraversal(TraversalStateId.Rope);
+            }
+            else if (m_ropeBufferUntil > 0f && Time.time > m_ropeBufferUntil)
+            {
+                m_ropeBufferUntil = 0f;
+            }
+
+            if (m_meleeAttackBufferUntil > 0f
+                && Time.time <= m_meleeAttackBufferUntil
+                && !IsTraversalActive
+                && !IsSpecialActive)
+            {
+                RequestCombat(CombatStateId.MeleeAttack);
+            }
+            else if (m_meleeAttackBufferUntil > 0f && Time.time > m_meleeAttackBufferUntil)
+            {
+                m_meleeAttackBufferUntil = 0f;
+            }
+
+            if (m_rangedAttackBufferUntil > 0f
+                && Time.time <= m_rangedAttackBufferUntil
+                && !IsTraversalActive
+                && !IsSpecialActive)
+            {
+                RequestCombat(CombatStateId.RangedAttack);
+            }
+            else if (m_rangedAttackBufferUntil > 0f && Time.time > m_rangedAttackBufferUntil)
+            {
+                m_rangedAttackBufferUntil = 0f;
+            }
+        }
+
+        private void ResolveBrokerRequests()
+        {
+            if (m_requestedSpecialExit)
+            {
+                m_specialSM.TransitionTo(SpecialStateId.None);
+                m_requestedSpecialExit = false;
+                RequestLocomotion(ResolveLocomotionState(m_previousLocomotionHint));
+            }
+
+            if (m_requestedTraversalExit)
+            {
+                m_traversalSM.TransitionTo(TraversalStateId.None);
+                m_requestedTraversalExit = false;
+                RequestLocomotion(ResolveLocomotionState(m_previousLocomotionHint));
+            }
+
+            if (m_requestedSpecialState.HasValue && !IsSpecialActive && !IsTraversalActive)
+            {
+                m_previousLocomotionHint = (LocomotionStateId)m_locomotionSM.CurrentId;
+                m_specialSM.TransitionTo(m_requestedSpecialState.Value);
+                m_executionBufferUntil = 0f;
+            }
+
+            if (m_requestedTraversalState.HasValue && !IsSpecialActive)
+            {
+                m_previousLocomotionHint = (LocomotionStateId)m_locomotionSM.CurrentId;
+                m_traversalSM.TransitionTo(m_requestedTraversalState.Value);
+                m_ropeBufferUntil = 0f;
+            }
+
+            if (m_requestedCombatState.HasValue && !IsTraversalActive && !IsSpecialActive)
+            {
+                m_combatSM.TransitionTo(m_requestedCombatState.Value);
+                if (m_requestedCombatState.Value == CombatStateId.MeleeAttack)
+                {
+                    m_meleeAttackBufferUntil = 0f;
+                }
+
+                if (m_requestedCombatState.Value == CombatStateId.RangedAttack)
+                {
+                    m_rangedAttackBufferUntil = 0f;
+                }
+            }
+
+            if (m_requestedLocomotionState.HasValue && !IsSpecialActive)
+            {
+                m_locomotionSM.TransitionTo(m_requestedLocomotionState.Value);
+            }
+
+            m_requestedSpecialState = null;
+            m_requestedTraversalState = null;
+            m_requestedCombatState = null;
+            m_requestedLocomotionState = null;
+        }
+
+        private LocomotionStateId ResolveLocomotionState(LocomotionStateId previousHint)
+        {
+            if (m_ctx.MoveInput.sqrMagnitude > m_moveDeadzone * m_moveDeadzone)
+            {
+                return LocomotionStateId.Walk;
+            }
+
+            if (previousHint == LocomotionStateId.Walk || previousHint == LocomotionStateId.Jump)
+            {
+                return previousHint;
+            }
+
+            return LocomotionStateId.Idle;
+        }
+
+        public void RequestLocomotion(LocomotionStateId stateId)
+        {
+            m_requestedLocomotionState = stateId;
+        }
+
+        public void RequestTraversal(TraversalStateId stateId)
+        {
+            m_requestedTraversalState = stateId;
+        }
+
+        public void RequestCombat(CombatStateId stateId)
+        {
+            m_requestedCombatState = stateId;
+        }
+
+        public void RequestSpecial(SpecialStateId stateId)
+        {
+            m_requestedSpecialState = stateId;
+        }
+
+        public void RequestTraversalExit()
+        {
+            m_requestedTraversalExit = true;
+        }
+
+        public void RequestSpecialExit()
+        {
+            m_requestedSpecialExit = true;
+        }
+
+        public bool IsTraversalActive => m_traversalSM.CurrentId != (int)TraversalStateId.None;
+        public bool IsSpecialActive => m_specialSM.CurrentId != (int)SpecialStateId.None;
+    }
+}

@@ -1,0 +1,627 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace KuroAka
+{
+    public interface IAudioSettingsApplier
+    {
+        void Apply(AudioSettingsData settings);
+    }
+
+    public interface IPlaySettingsApplier
+    {
+        void Apply(PlaySettingsData settings);
+    }
+
+    public interface IControlSettingsApplier
+    {
+        void Apply(ControlSettingsData settings);
+    }
+
+    /// <summary>
+    /// Central manager for loading, storing, changing, applying, and saving game settings.
+    /// </summary>
+    public class SettingsManager : Singleton<SettingsManager>
+    {
+        [Header("Input Binding")]
+        [SerializeField] private InputActionAsset m_inputActionAsset;
+        [SerializeField] private string m_gameplayActionMapName = "InGamePlayer";
+
+        private GameSettingsData m_currentSettings;
+        private SettingsSaveService m_settingsSaveService;
+        private IAudioSettingsApplier m_audioSettingsApplier;
+        private IPlaySettingsApplier m_playSettingsApplier;
+        private IControlSettingsApplier m_controlSettingsApplier;
+        private InputActionRebindingExtensions.RebindingOperation m_rebindingOperation;
+
+        public GameSettingsData CurrentSettings
+        {
+            get
+            {
+                if (m_currentSettings == null)
+                {
+                    m_currentSettings = new GameSettingsData();
+                }
+
+                return m_currentSettings;
+            }
+        }
+
+        public GraphicsSettingsData Graphics
+        {
+            get { return CurrentSettings.Graphics; }
+        }
+
+        public AudioSettingsData Audio
+        {
+            get { return CurrentSettings.Audio; }
+        }
+
+        public PlaySettingsData Play
+        {
+            get { return CurrentSettings.Play; }
+        }
+
+        public ControlSettingsData Control
+        {
+            get { return CurrentSettings.Control; }
+        }
+
+        public bool IsRebinding
+        {
+            get { return m_rebindingOperation != null; }
+        }
+
+        protected override void Awake()
+        {
+            base.Awake();
+
+            if (Instance != this)
+            {
+                return;
+            }
+
+            Initialize();
+            Load();
+        }
+
+        protected override void OnDestroy()
+        {
+            CancelInteractiveRebind();
+            base.OnDestroy();
+        }
+
+        public void SetAudioSettingsApplier(IAudioSettingsApplier applier)
+        {
+            m_audioSettingsApplier = applier;
+        }
+
+        public void SetPlaySettingsApplier(IPlaySettingsApplier applier)
+        {
+            m_playSettingsApplier = applier;
+        }
+
+        public void SetControlSettingsApplier(IControlSettingsApplier applier)
+        {
+            m_controlSettingsApplier = applier;
+        }
+
+        public void Load()
+        {
+            if (m_settingsSaveService == null)
+            {
+                m_settingsSaveService = new SettingsSaveService();
+            }
+
+            m_currentSettings = m_settingsSaveService.Load();
+            if (m_currentSettings == null)
+            {
+                m_currentSettings = new GameSettingsData();
+            }
+
+            ApplyAll();
+        }
+
+        public void Save()
+        {
+            if (m_settingsSaveService == null)
+            {
+                m_settingsSaveService = new SettingsSaveService();
+            }
+
+            m_settingsSaveService.Save(CurrentSettings);
+        }
+
+        public void ApplyGraphics()
+        {
+            GraphicsSettingsData graphics = Graphics;
+            if (graphics == null)
+            {
+                return;
+            }
+
+            Screen.SetResolution(graphics.ResolutionWidth, graphics.ResolutionHeight, graphics.FullscreenMode);
+            QualitySettings.SetQualityLevel(graphics.QualityLevel, true);
+
+            if (graphics.VSyncEnabled)
+            {
+                QualitySettings.vSyncCount = 1;
+                Application.targetFrameRate = -1;
+            }
+            else
+            {
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = graphics.TargetFrameRate;
+            }
+        }
+
+        public void ApplyAudio()
+        {
+            AudioSettingsData audio = Audio;
+            if (audio == null || m_audioSettingsApplier == null)
+            {
+                return;
+            }
+
+            m_audioSettingsApplier.Apply(audio);
+        }
+
+        public void ApplyPlay()
+        {
+            PlaySettingsData play = Play;
+            if (play == null || m_playSettingsApplier == null)
+            {
+                return;
+            }
+
+            m_playSettingsApplier.Apply(play);
+        }
+
+        public void ApplyControls()
+        {
+            ControlSettingsData control = Control;
+            if (control == null)
+            {
+                return;
+            }
+
+            IControlSettingsApplier controlSettingsApplier = GetOrCreateControlSettingsApplier();
+            if (controlSettingsApplier == null)
+            {
+                return;
+            }
+
+            controlSettingsApplier.Apply(control);
+        }
+
+        public void ApplyAll()
+        {
+            ApplyGraphics();
+            ApplyAudio();
+            ApplyPlay();
+            ApplyControls();
+        }
+
+        public void ResetToDefault()
+        {
+            CancelInteractiveRebind();
+            m_currentSettings = new GameSettingsData();
+            ApplyAll();
+            Save();
+        }
+
+        public string GetBindingDisplayString(string actionName, int bindingIndex)
+        {
+            return GetBindingDisplayString(actionName, string.Empty, bindingIndex);
+        }
+
+        public string GetBindingDisplayString(string actionName, string bindingId, int fallbackBindingIndex)
+        {
+            InputAction action = GetGameplayAction(actionName);
+            if (action == null)
+            {
+                return string.Empty;
+            }
+
+            int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return string.Empty;
+            }
+
+            return action.GetBindingDisplayString(bindingIndex);
+        }
+
+        public string GetBindingPath(string actionName, int bindingIndex)
+        {
+            return GetBindingPath(actionName, string.Empty, bindingIndex);
+        }
+
+        public string GetBindingPath(string actionName, string bindingId, int fallbackBindingIndex)
+        {
+            InputAction action = GetGameplayAction(actionName);
+            if (action == null)
+            {
+                return string.Empty;
+            }
+
+            int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return string.Empty;
+            }
+
+            InputBinding binding = action.bindings[bindingIndex];
+            return string.IsNullOrWhiteSpace(binding.overridePath) ? binding.path : binding.overridePath;
+        }
+
+        public bool SetBindingOverride(string actionName, int bindingIndex, string overridePath)
+        {
+            return SetBindingOverride(actionName, string.Empty, bindingIndex, overridePath);
+        }
+
+        public bool SetBindingOverride(string actionName, string bindingId, int fallbackBindingIndex, string overridePath)
+        {
+            InputAction action = GetGameplayAction(actionName);
+            if (action == null)
+            {
+                return false;
+            }
+
+            int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return false;
+            }
+
+            action.ApplyBindingOverride(bindingIndex, overridePath);
+            UpdateBindingOverrideData(action, bindingIndex);
+            Save();
+            return true;
+        }
+
+        public bool StartInteractiveRebind(string actionName, int bindingIndex, Action onCanceled, Action onCompleted)
+        {
+            return StartInteractiveRebind(actionName, string.Empty, bindingIndex, onCanceled, onCompleted);
+        }
+
+        public bool StartInteractiveRebind(string actionName, string bindingId, int fallbackBindingIndex, Action onCanceled, Action onCompleted)
+        {
+            if (m_rebindingOperation != null)
+            {
+                return false;
+            }
+
+            InputAction action = GetGameplayAction(actionName);
+            if (action == null)
+            {
+                return false;
+            }
+
+            int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return false;
+            }
+
+            InputBinding binding = action.bindings[bindingIndex];
+            if (binding.isComposite)
+            {
+                return false;
+            }
+
+            action.Disable();
+            m_rebindingOperation = action.PerformInteractiveRebinding(bindingIndex)
+                .WithCancelingThrough("<Keyboard>/escape")
+                .WithControlsExcluding("<Mouse>/position")
+                .WithControlsExcluding("<Mouse>/delta")
+                .OnCancel(operation =>
+                {
+                    action.Enable();
+                    operation.Dispose();
+                    m_rebindingOperation = null;
+                    onCanceled?.Invoke();
+                })
+                .OnComplete(operation =>
+                {
+                    UpdateBindingOverrideData(action, bindingIndex);
+                    action.Enable();
+                    Save();
+                    operation.Dispose();
+                    m_rebindingOperation = null;
+                    onCompleted?.Invoke();
+                });
+
+            m_rebindingOperation.Start();
+            return true;
+        }
+
+        public void CancelInteractiveRebind()
+        {
+            if (m_rebindingOperation == null)
+            {
+                return;
+            }
+
+            m_rebindingOperation.Cancel();
+        }
+
+        public void ResetBindingToDefault(string actionName, int bindingIndex)
+        {
+            ResetBindingToDefault(actionName, string.Empty, bindingIndex);
+        }
+
+        public void ResetBindingToDefault(string actionName, string bindingId, int fallbackBindingIndex)
+        {
+            InputAction action = GetGameplayAction(actionName);
+            if (action == null)
+            {
+                return;
+            }
+
+            int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return;
+            }
+
+            action.RemoveBindingOverride(bindingIndex);
+            RemoveBindingOverrideData(actionName, action.bindings[bindingIndex].id.ToString());
+            Save();
+        }
+
+        public void ResetAllBindingsToDefault()
+        {
+            CancelInteractiveRebind();
+            Control.BindingOverrides.Clear();
+            ApplyControls();
+            Save();
+        }
+
+        public void SetResolution(int width, int height)
+        {
+            Graphics.ResolutionWidth = width;
+            Graphics.ResolutionHeight = height;
+        }
+
+        public void SetFullscreenMode(FullScreenMode fullscreenMode)
+        {
+            Graphics.FullscreenMode = fullscreenMode;
+        }
+
+        public void SetQualityLevel(int qualityLevel)
+        {
+            Graphics.QualityLevel = qualityLevel;
+        }
+
+        public void SetVSyncEnabled(bool enabled)
+        {
+            Graphics.VSyncEnabled = enabled;
+        }
+
+        public void SetTargetFrameRate(int targetFrameRate)
+        {
+            Graphics.TargetFrameRate = targetFrameRate;
+        }
+
+        public void SetMasterVolume(float value)
+        {
+            Audio.MasterVolume = Mathf.Clamp01(value);
+        }
+
+        public void SetSfxVolume(float value)
+        {
+            Audio.SfxVolume = Mathf.Clamp01(value);
+        }
+
+        public void SetBgmVolume(float value)
+        {
+            Audio.BgmVolume = Mathf.Clamp01(value);
+        }
+
+        public void SetVoiceVolume(float value)
+        {
+            Audio.VoiceVolume = Mathf.Clamp01(value);
+        }
+
+        public void SetUiVolume(float value)
+        {
+            Audio.UiVolume = Mathf.Clamp01(value);
+        }
+
+        public void SetMouseSensitivity(float value)
+        {
+            Play.MouseSensitivity = Mathf.Max(0.0f, value);
+        }
+
+        public void SetCrosshairType(PlaySettingsData.CrosshairTypeOption value)
+        {
+            Play.CrosshairType = value;
+        }
+
+        public void SetCrosshairColor(Color value)
+        {
+            Play.CrosshairColor = value;
+        }
+
+        public void SetCrosshairThickness(float value)
+        {
+            Play.CrosshairThickness = Mathf.Max(0.0f, value);
+        }
+
+        public void SetCrosshairLength(float value)
+        {
+            Play.CrosshairLength = Mathf.Max(0.0f, value);
+        }
+
+        public void SetCrosshairOpacity(float value)
+        {
+            Play.CrosshairOpacity = Mathf.Clamp01(value);
+        }
+
+        private void Initialize()
+        {
+            if (m_settingsSaveService == null)
+            {
+                m_settingsSaveService = new SettingsSaveService();
+            }
+
+            if (m_currentSettings == null)
+            {
+                m_currentSettings = new GameSettingsData();
+            }
+
+            if (m_controlSettingsApplier == null && m_inputActionAsset != null)
+            {
+                m_controlSettingsApplier = new ControlSettingsApplier(m_inputActionAsset, m_gameplayActionMapName);
+            }
+        }
+
+        private IControlSettingsApplier GetOrCreateControlSettingsApplier()
+        {
+            if (m_controlSettingsApplier == null && m_inputActionAsset != null)
+            {
+                m_controlSettingsApplier = new ControlSettingsApplier(m_inputActionAsset, m_gameplayActionMapName);
+            }
+
+            return m_controlSettingsApplier;
+        }
+
+        private InputActionMap GetGameplayActionMap()
+        {
+            if (m_inputActionAsset == null)
+            {
+                return null;
+            }
+
+            return m_inputActionAsset.FindActionMap(m_gameplayActionMapName, false);
+        }
+
+        private InputAction GetGameplayAction(string actionName)
+        {
+            if (string.IsNullOrWhiteSpace(actionName))
+            {
+                return null;
+            }
+
+            InputActionMap gameplayMap = GetGameplayActionMap();
+            if (gameplayMap == null)
+            {
+                return null;
+            }
+
+            return gameplayMap.FindAction(actionName, false);
+        }
+
+        private int ResolveBindingIndex(InputAction action, string bindingId, int fallbackBindingIndex)
+        {
+            if (action == null)
+            {
+                return -1;
+            }
+
+            if (!string.IsNullOrWhiteSpace(bindingId))
+            {
+                for (int i = 0; i < action.bindings.Count; i++)
+                {
+                    if (string.Equals(action.bindings[i].id.ToString(), bindingId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            if (IsValidBindingIndex(action, fallbackBindingIndex))
+            {
+                return fallbackBindingIndex;
+            }
+
+            for (int i = 0; i < action.bindings.Count; i++)
+            {
+                if (!action.bindings[i].isComposite)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private bool IsValidBindingIndex(InputAction action, int bindingIndex)
+        {
+            return action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count;
+        }
+
+        private void UpdateBindingOverrideData(InputAction action, int bindingIndex)
+        {
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return;
+            }
+
+            InputBinding binding = action.bindings[bindingIndex];
+            string bindingId = binding.id.ToString();
+            string overridePath = binding.overridePath;
+
+            if (string.IsNullOrWhiteSpace(overridePath))
+            {
+                RemoveBindingOverrideData(action.name, bindingId);
+                return;
+            }
+
+            BindingOverrideData targetData = FindBindingOverrideData(action.name, bindingId);
+            if (targetData == null)
+            {
+                targetData = new BindingOverrideData();
+                Control.BindingOverrides.Add(targetData);
+            }
+
+            targetData.ActionName = action.name;
+            targetData.BindingId = bindingId;
+            targetData.OverridePath = overridePath;
+        }
+
+        private BindingOverrideData FindBindingOverrideData(string actionName, string bindingId)
+        {
+            List<BindingOverrideData> bindingOverrides = Control.BindingOverrides;
+            for (int i = 0; i < bindingOverrides.Count; i++)
+            {
+                BindingOverrideData bindingOverride = bindingOverrides[i];
+                if (bindingOverride == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(bindingOverride.ActionName, actionName, StringComparison.Ordinal)
+                    && string.Equals(bindingOverride.BindingId, bindingId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return bindingOverride;
+                }
+            }
+
+            return null;
+        }
+
+        private void RemoveBindingOverrideData(string actionName, string bindingId)
+        {
+            List<BindingOverrideData> bindingOverrides = Control.BindingOverrides;
+            for (int i = bindingOverrides.Count - 1; i >= 0; i--)
+            {
+                BindingOverrideData bindingOverride = bindingOverrides[i];
+                if (bindingOverride == null)
+                {
+                    bindingOverrides.RemoveAt(i);
+                    continue;
+                }
+
+                if (string.Equals(bindingOverride.ActionName, actionName, StringComparison.Ordinal)
+                    && string.Equals(bindingOverride.BindingId, bindingId, StringComparison.OrdinalIgnoreCase))
+                {
+                    bindingOverrides.RemoveAt(i);
+                }
+            }
+        }
+    }
+}

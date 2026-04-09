@@ -4,11 +4,11 @@
 # 2. .gitignore 파일 자체는 포함
 !.gitignore
 
-# 3. Scripts 폴더 구조 유지
+# 3. Scripts 폴더 및 모든 하위 디렉토리 구조 허용
 !/Scripts/
-/Scripts/*
+!/Scripts/**/
 
-# 4. 필수 파일
+# 4. 허용된 폴더 내의 필수 확장자들 포함
 !/Scripts/**/*.cs
 !/Scripts/**/*.asmdef
 !/Scripts/**/*.meta
