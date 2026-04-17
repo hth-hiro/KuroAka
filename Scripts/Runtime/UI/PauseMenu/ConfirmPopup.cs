@@ -1,4 +1,4 @@
-using System;
+Ôªøusing System;
 using TMPro;
 using UnityEngine;
 
@@ -10,8 +10,8 @@ namespace KuroAka
         [SerializeField] private TextMeshProUGUI m_messageText;
         [SerializeField] private TextMeshProUGUI m_confirmButtonText;
         [SerializeField] private TextMeshProUGUI m_cancelButtonText;
-        [SerializeField] private string m_defaultConfirmLabel = "»Æ¿Œ";
-        [SerializeField] private string m_defaultCancelLabel = "√Îº“";
+        [SerializeField] private string m_defaultConfirmLabel = "ÌôïÏù∏";
+        [SerializeField] private string m_defaultCancelLabel = "Ï∑®ÏÜå";
 
         private Action m_onConfirm;
         private Action m_onCancel;

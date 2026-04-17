@@ -4,7 +4,6 @@ using UnityEngine;
 /// <summary>
 /// Stores gameplay-related setting values such as sensitivity and crosshair options.
 /// </summary>
-
 namespace KuroAka
 {
     [Serializable]
@@ -13,7 +12,8 @@ namespace KuroAka
         public enum CrosshairTypeOption
         {
             Dot,
-            Cross
+            Cross,
+            Circle,
         }
 
         [SerializeField] private float m_mouseSensitivity = 11.50f;
@@ -22,7 +22,10 @@ namespace KuroAka
         [SerializeField] private float m_crosshairThickness = 4.0f;
         [SerializeField] private float m_crosshairLength = 8.0f;
         [SerializeField] private float m_crosshairOpacity = 1.0f;
-        [SerializeField] private float m_crossGap = 50.0f;
+        [SerializeField] private float m_crosshairGap = 50.0f;
+        [SerializeField] private bool m_useCenterDot;
+        [SerializeField] private float m_centerDotSize = 4.0f;
+        [SerializeField] private float m_centerDotOpacity = 1.0f;
 
         public float MouseSensitivity
         {
@@ -62,9 +65,26 @@ namespace KuroAka
 
         public float CrosshairGap
         {
-            get { return Mathf.Max(0.0f, m_crossGap); }
-            set { m_crossGap = Mathf.Max(0.0f, value); }
+            get { return Mathf.Max(0.0f, m_crosshairGap); }
+            set { m_crosshairGap = Mathf.Max(0.0f, value); }
+        }
+
+        public bool UseCenterDot
+        {
+            get { return m_useCenterDot; }
+            set { m_useCenterDot = value; }
+        }
+
+        public float CenterDotSize
+        {
+            get { return Mathf.Max(0.0f, m_centerDotSize); }
+            set { m_centerDotSize = Mathf.Max(0.0f, value); }
+        }
+
+        public float CenterDotOpacity
+        {
+            get { return Mathf.Clamp01(m_centerDotOpacity); }
+            set { m_centerDotOpacity = Mathf.Clamp01(value); }
         }
     }
-
 }

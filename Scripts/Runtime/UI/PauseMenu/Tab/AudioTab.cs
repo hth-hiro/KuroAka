@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace KuroAka
 {
@@ -15,7 +15,7 @@ namespace KuroAka
 
         private void OnEnable()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
@@ -31,7 +31,7 @@ namespace KuroAka
 
         public void Refresh()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null)
             {
                 return;
             }
@@ -45,62 +45,62 @@ namespace KuroAka
 
         public void RefreshMasterVolume()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null || m_masterVolumeItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null || m_masterVolumeItem == null)
             {
                 return;
             }
 
-            m_masterVolumeItem.RefreshValue(SettingsManager.Instance.Audio.MasterVolume);
+            m_masterVolumeItem.RefreshValue(App.SettingsManager.Audio.MasterVolume);
         }
 
         public void RefreshBgmVolume()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null || m_bgmVolumeItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null || m_bgmVolumeItem == null)
             {
                 return;
             }
 
-            m_bgmVolumeItem.RefreshValue(SettingsManager.Instance.Audio.BgmVolume);
+            m_bgmVolumeItem.RefreshValue(App.SettingsManager.Audio.BgmVolume);
         }
 
         public void RefreshSfxVolume()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null || m_sfxVolumeItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null || m_sfxVolumeItem == null)
             {
                 return;
             }
 
-            m_sfxVolumeItem.RefreshValue(SettingsManager.Instance.Audio.SfxVolume);
+            m_sfxVolumeItem.RefreshValue(App.SettingsManager.Audio.SfxVolume);
         }
 
         public void RefreshVoiceVolume()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null || m_voiceVolumeItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null || m_voiceVolumeItem == null)
             {
                 return;
             }
 
-            m_voiceVolumeItem.RefreshValue(SettingsManager.Instance.Audio.VoiceVolume);
+            m_voiceVolumeItem.RefreshValue(App.SettingsManager.Audio.VoiceVolume);
         }
 
         public void RefreshUiVolume()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null || m_uiVolumeItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null || m_uiVolumeItem == null)
             {
                 return;
             }
 
-            m_uiVolumeItem.RefreshValue(SettingsManager.Instance.Audio.UiVolume);
+            m_uiVolumeItem.RefreshValue(App.SettingsManager.Audio.UiVolume);
         }
 
         private void BindVolumeItems()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Audio == null)
+            if (App.SettingsManager == null || App.SettingsManager.Audio == null)
             {
                 return;
             }
 
-            AudioSettingsData audio = SettingsManager.Instance.Audio;
+            AudioSettingsData audio = App.SettingsManager.Audio;
 
             if (m_masterVolumeItem != null)
             {
@@ -130,62 +130,62 @@ namespace KuroAka
 
         private void OnMasterVolumeCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetMasterVolume(value);
-            SettingsManager.Instance.ApplyAudio();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.SetMasterVolume(value);
+            App.SettingsManager.ApplyAudio();
+            App.SettingsManager.Save();
         }
 
         private void OnBgmVolumeCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetBgmVolume(value);
-            SettingsManager.Instance.ApplyAudio();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.SetBgmVolume(value);
+            App.SettingsManager.ApplyAudio();
+            App.SettingsManager.Save();
         }
 
         private void OnSfxVolumeCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetSfxVolume(value);
-            SettingsManager.Instance.ApplyAudio();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.SetSfxVolume(value);
+            App.SettingsManager.ApplyAudio();
+            App.SettingsManager.Save();
         }
 
         private void OnVoiceVolumeCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetVoiceVolume(value);
-            SettingsManager.Instance.ApplyAudio();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.SetVoiceVolume(value);
+            App.SettingsManager.ApplyAudio();
+            App.SettingsManager.Save();
         }
 
         private void OnUiVolumeCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetUiVolume(value);
-            SettingsManager.Instance.ApplyAudio();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.SetUiVolume(value);
+            App.SettingsManager.ApplyAudio();
+            App.SettingsManager.Save();
         }
     }
 }

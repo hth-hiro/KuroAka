@@ -18,6 +18,9 @@ namespace KuroAka
 
         [Header("Movement")]
         [SerializeField] private float m_moveSpeed = 5.0f;
+        [SerializeField] private float m_airInputControlMin = 0.3f;
+        [SerializeField] private float m_airInputControlMax = 1f;
+        [SerializeField] private float m_airRefExternalSpeedThreshold = 0.35f;
 
         [Header("General")]
         [SerializeField] private float m_gravity = -9.81f;
@@ -67,8 +70,7 @@ namespace KuroAka
             FloorLandingOffset = 0.08f,
             WallStandOffMargin = 0.08f,
             ArrivalEpsilon = 0.15f,
-            CancelDistanceThreshold = 5f,
-            CancelCarryFactor = 0.65f,
+            SpaceReleaseCarryFactor = 0.65f,
             CylinderThickness = 0.06f,
             PunchTrigger = "Rope",
             PunchStateName = "Rope",
@@ -87,6 +89,14 @@ namespace KuroAka
             DashSpeedMultiplier = 3f,
         };
 
+        [Header("Smoke Ultimate Skill")]
+        [SerializeField] private SmokeUltimateConfig m_smokeUltimateConfig = new SmokeUltimateConfig
+        {
+            Duration = 10f,
+            RestealthDelay = 1f,
+            MoveSpeedMultiplier = 1.2f,
+        };
+
         private CharacterController m_characterController;
         private Vector3 m_inputDirection;
         private Vector3 m_velocity;
@@ -101,22 +111,25 @@ namespace KuroAka
         private Vector3 m_lastWallNormal;
         private bool m_hitCeilingThisFrame;
         private Vector3 m_externalPlanarVelocity;
+        private Vector3 m_airbornePlanarVelocitySnapshot;
 
         private readonly RaycastHit[] m_wallHits = new RaycastHit[8];
 
         private float m_executionNextReadyTime;
+        private float m_ultimateMoveSpeedMultiplier = 1f;
 
         public bool IsGrounded => m_isGrounded;
         public bool CanGroundJump => IsGrounded || (Time.time - m_lastTimeGrounded) <= m_jumpConfig.CoyoteTime;
         public float VerticalVelocity => m_velocity.y;
         public bool IsClimbTimeOver => (Time.time - m_climbStartTime) >= m_climbConfig.ClimbDuration;
         public bool HitCeilingThisFrame => m_hitCeilingThisFrame;
-        public float MoveSpeed => m_moveSpeed;
+        public float MoveSpeed => m_moveSpeed * m_ultimateMoveSpeedMultiplier;
         public JumpConfig JumpConfig => m_jumpConfig;
         public ClimbConfig ClimbConfig => m_climbConfig;
         public VaultConfig VaultConfig => m_vaultConfig;
         public RopeConfig RopeConfig => m_ropeConfig;
         public ExecutionConfig ExecutionConfig => m_executionConfig;
+        public SmokeUltimateConfig SmokeUltimateConfig => m_smokeUltimateConfig;
         public CharacterController Controller => m_characterController;
         public Vector3 Velocity => m_velocity;
 
@@ -167,17 +180,26 @@ namespace KuroAka
 
             m_velocity.y += m_gravity * dt;
 
+            if (m_isGrounded)
+            {
+                m_airbornePlanarVelocitySnapshot = Vector3.zero;
+            }
+
             Vector3 horizontal = Vector3.zero;
             if (m_motionRequest == MotionRequest.Walk || m_motionRequest == MotionRequest.Air)
             {
-                horizontal = transform.right * m_inputDirection.x + transform.forward * m_inputDirection.z;
-                if (horizontal.sqrMagnitude > 0.0001f)
+                Vector3 inputWorld = transform.right * m_inputDirection.x + transform.forward * m_inputDirection.z;
+                inputWorld = Vector3.ProjectOnPlane(inputWorld, Vector3.up);
+                if (inputWorld.sqrMagnitude > 0.0001f)
                 {
-                    horizontal.Normalize();
+                    inputWorld.Normalize();
+                    horizontal = inputWorld * (MoveSpeed * dt);
 
-                    //horizontal = GetSlopeMoveDirection(horizontal);
-
-                    horizontal *= m_moveSpeed * dt;
+                    if (!m_isGrounded)
+                    {
+                        float airMult = GetAirInputControlMultiplier(inputWorld);
+                        horizontal *= airMult;
+                    }
                 }
                 else
                 {
@@ -213,6 +235,19 @@ namespace KuroAka
 
         public void BeginJump()
         {
+            Vector3 planarInput = transform.right * m_inputDirection.x + transform.forward * m_inputDirection.z;
+            planarInput = Vector3.ProjectOnPlane(planarInput, Vector3.up);
+            if (planarInput.sqrMagnitude > 0.0001f)
+            {
+                planarInput.Normalize();
+            }
+            else
+            {
+                planarInput = Vector3.zero;
+            }
+
+            m_airbornePlanarVelocitySnapshot = planarInput * MoveSpeed + m_externalPlanarVelocity;
+
             m_lastTimeJumped = Time.time;
             m_velocity.y = Mathf.Sqrt(2f * m_jumpConfig.JumpHeight * -m_gravity);
         }
@@ -412,6 +447,30 @@ namespace KuroAka
             {
                 m_velocity.y = worldVelocity.y;
             }
+
+            m_airbornePlanarVelocitySnapshot = m_externalPlanarVelocity;
+        }
+
+        private float GetAirInputControlMultiplier(Vector3 worldInputPlanarNormalized)
+        {
+            float threshold = Mathf.Max(0f, m_airRefExternalSpeedThreshold);
+            float thresholdSqr = threshold * threshold;
+            Vector3 refPlanar = m_externalPlanarVelocity.sqrMagnitude >= thresholdSqr
+                ? m_externalPlanarVelocity
+                : m_airbornePlanarVelocitySnapshot;
+            refPlanar = Vector3.ProjectOnPlane(refPlanar, Vector3.up);
+
+            if (refPlanar.sqrMagnitude < 0.0001f)
+            {
+                return Mathf.Clamp01(m_airInputControlMin);
+            }
+
+            refPlanar.Normalize();
+            float dot = Vector3.Dot(refPlanar, worldInputPlanarNormalized);
+            float t = Mathf.Clamp01(0.5f * (dot + 1f));
+            float minV = Mathf.Clamp01(m_airInputControlMin);
+            float maxV = Mathf.Max(minV, Mathf.Clamp01(m_airInputControlMax));
+            return Mathf.Lerp(minV, maxV, t);
         }
 
         public bool TryBeginExecutionCooldown()
@@ -428,6 +487,11 @@ namespace KuroAka
         public void ResetExecutionCooldown()
         {
             m_executionNextReadyTime = Time.time;
+        }
+
+        public void SetUltimateMoveSpeedMultiplier(float multiplier)
+        {
+            m_ultimateMoveSpeedMultiplier = Mathf.Max(0f, multiplier);
         }
     }
 }

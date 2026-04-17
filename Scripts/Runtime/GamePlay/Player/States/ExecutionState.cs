@@ -37,10 +37,11 @@ namespace KuroAka
 
             if (!ctx.Movement.TryBeginExecutionCooldown())
             {
-                ctx.TransitionBroker.RequestSpecialExit();
+                ctx.TransitionBroker.RequestCombat(CombatStateId.None);
                 return;
             }
 
+            ctx.DidSuccessfulAttackThisFrame = true;
             Camera cam = ctx.AimCamera;
             Ray aimRay = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
 
@@ -53,7 +54,7 @@ namespace KuroAka
                     ctx.Movement.ResetExecutionCooldown();
                 }
 
-                ctx.TransitionBroker.RequestSpecialExit();
+                ctx.TransitionBroker.RequestCombat(CombatStateId.None);
                 return;
             }
 
@@ -65,6 +66,7 @@ namespace KuroAka
 
             m_dashTravelled = 0f;
             m_phase = Phase.Dash;
+            ctx.ExecutionConsumesMovement = true;
         }
 
         public void OnUpdate(PlayerContext ctx)
@@ -84,7 +86,7 @@ namespace KuroAka
 
             if (m_dashTravelled >= dashDistance - 0.001f)
             {
-                ctx.TransitionBroker.RequestSpecialExit();
+                ctx.TransitionBroker.RequestCombat(CombatStateId.None);
             }
         }
 

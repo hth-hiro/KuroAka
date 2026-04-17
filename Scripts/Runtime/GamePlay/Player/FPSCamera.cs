@@ -1,5 +1,4 @@
-﻿using UnityEditor.Graphs;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace KuroAka
 {
@@ -18,22 +17,16 @@ namespace KuroAka
             m_playerBody = transform.parent;
         }
 
-        private void Start()
-        {
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
-        }
-
         private void Update()
         {
             Vector2 lookDelta = m_playerInputReader.ReadLookDelta();
 
             float finalSensitivity = m_mouseSensitivity;
 
-            // SettingsManager가 존재하고, 데이터가 있을때만 덮어쓰기
-            if (SettingsManager.Instance != null && SettingsManager.Instance.Play != null)
+            // If SettingsManager has runtime values, override local sensitivity.
+            if (App.SettingsManager != null && App.SettingsManager.Play != null)
             {
-                finalSensitivity = SettingsManager.Instance.Play.MouseSensitivity;
+                finalSensitivity = App.SettingsManager.Play.MouseSensitivity;
             }
 
             float scale = finalSensitivity * Time.deltaTime;
@@ -47,3 +40,4 @@ namespace KuroAka
         }
     }
 }
+

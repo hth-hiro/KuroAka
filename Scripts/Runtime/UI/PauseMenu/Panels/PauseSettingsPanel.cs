@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using TMPro;
 
 namespace KuroAka
@@ -177,12 +177,12 @@ namespace KuroAka
 
         private void SaveCurrentSettings()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.Save();
+            App.SettingsManager.Save();
         }
 
         private void CloseSettingsPanel()

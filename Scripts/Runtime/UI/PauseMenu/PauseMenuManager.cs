@@ -1,49 +1,29 @@
-﻿using System;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace KuroAka
 {
     public class PauseMenuManager : MonoBehaviour
     {
-        public static event Action<bool> PauseStateChanged;
-
         [SerializeField] private GameObject m_pauseMenuRoot;
         [SerializeField] private GameObject m_mainPanel;
         [SerializeField] private PauseSettingsPanel m_settingsPanel;
         [SerializeField] private GameObject m_characterInfoPanel;
         [SerializeField] private ConfirmPopup m_confirmPopup;
+        [SerializeField] private string m_mainMenuSceneName = "TestMain";
 
         private bool m_isOpen;
 
-        private void Start()
+        private void OnEnable()
         {
-            if (m_pauseMenuRoot != null)
-            {
-                m_pauseMenuRoot.SetActive(false);
-            }
+            GameStateManager.StateChanged -= OnGameStateChanged;
+            GameStateManager.StateChanged += OnGameStateChanged;
+            RefreshUiFromCurrentState();
+        }
 
-            if (m_mainPanel != null)
-            {
-                m_mainPanel.SetActive(false);
-            }
-
-            if (m_settingsPanel != null)
-            {
-                m_settingsPanel.gameObject.SetActive(false);
-            }
-
-            if (m_characterInfoPanel != null)
-            {
-                m_characterInfoPanel.SetActive(false);
-            }
-
-            if (m_confirmPopup != null)
-            {
-                m_confirmPopup.Hide();
-            }
-
-            m_isOpen = false;
+        private void OnDisable()
+        {
+            GameStateManager.StateChanged -= OnGameStateChanged;
         }
 
         private void Update()
@@ -55,57 +35,53 @@ namespace KuroAka
 
             if (Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (IsPopupOpen())
-                {
-                    m_confirmPopup.Hide();
-                    return;
-                }
-
-                TogglePauseMenu();
+                HandleEscapeInput();
             }
         }
 
         public void TogglePauseMenu()
         {
-            if (!m_isOpen)
-            {
-                OpenPauseMenu();
-            }
-            else
-            {
-                if (IsMainPanelActive())
-                {
-                    ClosePauseMenu();
-                }
-                else
-                {
-                    if (m_settingsPanel != null && m_settingsPanel.gameObject.activeSelf)
-                    {
-                        m_settingsPanel.OnClickBack();
-                    }
-                    else
-                    {
-                        ShowMainPanel();
-                    }
-                }
-            }
-        }
-
-        public void OpenPauseMenu()
-        {
-            if (m_pauseMenuRoot == null)
+            GameStateManager gameStateManager = App.GameStateManager;
+            if (gameStateManager == null)
             {
                 return;
             }
 
-            m_pauseMenuRoot.SetActive(true);
-            ShowMainPanel();
+            if (!gameStateManager.IsState(GameState.MenuOverlay))
+            {
+                if (!CanUseMenuOverlay(gameStateManager))
+                {
+                    return;
+                }
 
-            Time.timeScale = 0f;
-            Cursor.visible = true;
-            Cursor.lockState = CursorLockMode.None;
-            m_isOpen = true;
-            PauseStateChanged?.Invoke(true);
+                OpenPauseMenu();
+                return;
+            }
+
+            if (IsMainPanelActive())
+            {
+                ClosePauseMenu();
+                return;
+            }
+
+            if (m_settingsPanel != null && m_settingsPanel.gameObject.activeSelf)
+            {
+                m_settingsPanel.OnClickBack();
+                return;
+            }
+
+            ShowMainPanel();
+        }
+
+        public void OpenPauseMenu()
+        {
+            GameStateManager gameStateManager = App.GameStateManager;
+            if (gameStateManager == null)
+            {
+                return;
+            }
+
+            gameStateManager.TryEnterMenuOverlay();
         }
 
         public void ClosePauseMenu()
@@ -115,16 +91,13 @@ namespace KuroAka
                 m_confirmPopup.Hide();
             }
 
-            if (m_pauseMenuRoot != null)
+            GameStateManager gameStateManager = App.GameStateManager;
+            if (gameStateManager == null)
             {
-                m_pauseMenuRoot.SetActive(false);
+                return;
             }
 
-            Time.timeScale = 1f;
-            Cursor.visible = false;
-            Cursor.lockState = CursorLockMode.Locked;
-            m_isOpen = false;
-            PauseStateChanged?.Invoke(false);
+            gameStateManager.TryCloseMenuOverlay();
         }
 
         public void ShowMainPanel()
@@ -189,8 +162,6 @@ namespace KuroAka
 
         public void QuitGame()
         {
-            Time.timeScale = 1f;
-
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -222,24 +193,24 @@ namespace KuroAka
 
         public void ReturnToMainMenu()
         {
-            Time.timeScale = 1f;
-            Cursor.visible = false;
-            Cursor.lockState = CursorLockMode.Locked;
-
             if (m_confirmPopup != null)
             {
                 m_confirmPopup.Hide();
             }
 
-            if (m_pauseMenuRoot != null)
+            if (string.IsNullOrWhiteSpace(m_mainMenuSceneName))
             {
-                m_pauseMenuRoot.SetActive(false);
+                KuLogger.LogError("Main menu scene name is required.");
+                return;
             }
 
-            m_isOpen = false;
-            PauseStateChanged?.Invoke(false);
+            if (App.SceneLoader == null)
+            {
+                KuLogger.LogError("SceneLoader is not initialized.");
+                return;
+            }
 
-            // TODO: 씬매니저를 통해 타이틀로 이동
+            App.SceneLoader.Load(m_mainMenuSceneName);
         }
 
         public void OnClickSettings()
@@ -252,6 +223,11 @@ namespace KuroAka
             ShowCharacterInfoPanel();
         }
 
+        public void OnClickResetControl()
+        {
+            App.SettingsManager?.ResetAllBindingsToDefault();
+        }
+
         private bool IsMainPanelActive()
         {
             return m_mainPanel != null && m_mainPanel.activeSelf;
@@ -260,6 +236,135 @@ namespace KuroAka
         private bool IsPopupOpen()
         {
             return m_confirmPopup != null && m_confirmPopup.IsOpen();
+        }
+
+        private bool CanUseMenuOverlay(GameStateManager gameStateManager)
+        {
+            if (gameStateManager.IsState(GameState.MenuOverlay))
+            {
+                return true;
+            }
+
+            return gameStateManager.IsState(GameState.MainMenu)
+                || gameStateManager.IsState(GameState.Lobby)
+                || gameStateManager.IsState(GameState.Gameplay);
+        }
+
+        private void HandleEscapeInput()
+        {
+            if (IsPopupOpen())
+            {
+                m_confirmPopup.Hide();
+                return;
+            }
+
+            GameStateManager gameStateManager = App.GameStateManager;
+            if (gameStateManager == null) return;
+
+            if (gameStateManager.IsInputLocked) return;
+
+            if (gameStateManager.IsState(GameState.Interaction) || gameStateManager.IsState(GameState.StageSelect))
+            {
+                return;
+            }
+
+            if (!gameStateManager.IsState(GameState.MenuOverlay))
+            {
+                if (!CanUseMenuOverlay(gameStateManager))
+                {
+                    return;
+                }
+
+                gameStateManager.TryEnterMenuOverlay();
+                return;
+            }
+
+            if (IsMainPanelActive())
+            {
+                gameStateManager.TryCloseMenuOverlay();
+                return;
+            }
+
+            if (m_settingsPanel != null && m_settingsPanel.gameObject.activeSelf)
+            {
+                m_settingsPanel.OnClickBack();
+                return;
+            }
+
+            ShowMainPanel();
+        }
+
+        private void OnGameStateChanged(GameState previousState, GameState newState)
+        {
+            if (newState == GameState.MenuOverlay)
+            {
+                m_isOpen = true;
+
+                if (m_confirmPopup != null)
+                {
+                    m_confirmPopup.Hide();
+                }
+
+                ApplyMenuUi(true);
+                return;
+            }
+
+            if (previousState == GameState.MenuOverlay && newState != GameState.MenuOverlay)
+            {
+                m_isOpen = false;
+
+                if (m_confirmPopup != null)
+                {
+                    m_confirmPopup.Hide();
+                }
+
+                ApplyMenuUi(false);
+            }
+        }
+
+        private void RefreshUiFromCurrentState()
+        {
+            GameStateManager gameStateManager = App.GameStateManager;
+            bool isOpen = gameStateManager != null && gameStateManager.IsState(GameState.MenuOverlay);
+
+            m_isOpen = isOpen;
+
+            if (!isOpen && m_confirmPopup != null)
+            {
+                m_confirmPopup.Hide();
+            }
+
+            ApplyMenuUi(isOpen);
+        }
+
+        private void ApplyMenuUi(bool isOpen)
+        {
+            if (m_pauseMenuRoot != null)
+            {
+                m_pauseMenuRoot.SetActive(isOpen);
+            }
+
+            if (!isOpen)
+            {
+                if (m_mainPanel != null)
+                {
+                    m_mainPanel.SetActive(false);
+                }
+
+                if (m_settingsPanel != null)
+                {
+                    m_settingsPanel.gameObject.SetActive(false);
+                }
+
+                if (m_characterInfoPanel != null)
+                {
+                    m_characterInfoPanel.SetActive(false);
+                }
+
+                return;
+            }
+
+            ShowMainPanel();
         }
     }
 }

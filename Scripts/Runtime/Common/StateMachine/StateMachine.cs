@@ -1,6 +1,5 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 // 상태 머신 베이스
 // 플레이어, 적 등 공용으로 사용
@@ -56,7 +55,7 @@ namespace KuroAka
 
             if (!m_states.ContainsKey(nextId))
             {
-                Debug.LogWarning($"[StateMachine] 등록되지 않은 상태 ID: {nextId}");
+                KuLogger.LogWarning($"[StateMachine] 등록되지 않은 상태 ID: {nextId}");
                 return false;
             }
 
@@ -70,12 +69,12 @@ namespace KuroAka
             return true;
         }
 
-        // 강제 전환, DEATH, 피격 등
+        // 강제 전환, 사망 처리, 피격 등
         public bool ForceTransitionTo(int nextId)
         {
             if (!m_states.ContainsKey(nextId))
             {
-                Debug.LogWarning($"[StateMachine] 등록되지 않은 상태 ID: {nextId}");
+                KuLogger.LogWarning($"[StateMachine] 등록되지 않은 상태 ID: {nextId}");
                 return false;
             }
 

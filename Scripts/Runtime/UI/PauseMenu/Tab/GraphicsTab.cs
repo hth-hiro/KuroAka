@@ -1,4 +1,4 @@
-using System;
+Ôªøusing System;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -88,7 +88,7 @@ namespace KuroAka
 
         private void OnEnable()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
@@ -109,7 +109,7 @@ namespace KuroAka
 
         public void Refresh()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null)
             {
                 return;
             }
@@ -123,7 +123,7 @@ namespace KuroAka
 
         public void RefreshDisplayMode()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_displayModeItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null || m_displayModeItem == null)
             {
                 return;
             }
@@ -131,18 +131,18 @@ namespace KuroAka
             m_displayModeItem.Setup(
                 m_displayModeLabel,
                 GetDisplayModeLabels(),
-                GetDisplayModeIndex(SettingsManager.Instance.Graphics.FullscreenMode),
+                GetDisplayModeIndex(App.SettingsManager.Graphics.FullscreenMode),
                 OnDisplayModeChanged);
         }
 
         public void RefreshResolution()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_resolutionItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null || m_resolutionItem == null)
             {
                 return;
             }
 
-            GraphicsSettingsData graphics = SettingsManager.Instance.Graphics;
+            GraphicsSettingsData graphics = App.SettingsManager.Graphics;
             m_resolutionItem.Setup(
                 m_resolutionLabel,
                 GetResolutionLabels(),
@@ -152,14 +152,14 @@ namespace KuroAka
 
         public void RefreshQualityLevel()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_qualityLevelItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null || m_qualityLevelItem == null)
             {
                 return;
             }
 
             string[] qualityOptions = GetQualityLevelLabels();
             int qualityCount = qualityOptions == null ? 0 : qualityOptions.Length;
-            int qualityLevel = Mathf.Clamp(SettingsManager.Instance.Graphics.QualityLevel, 0, Mathf.Max(0, qualityCount - 1));
+            int qualityLevel = Mathf.Clamp(App.SettingsManager.Graphics.QualityLevel, 0, Mathf.Max(0, qualityCount - 1));
 
             m_qualityLevelItem.Setup(
                 m_qualityLevelLabel,
@@ -170,18 +170,18 @@ namespace KuroAka
 
         public void RefreshVSync()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_vSyncItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null || m_vSyncItem == null)
             {
                 return;
             }
 
-            int selectedIndex = SettingsManager.Instance.Graphics.VSyncEnabled ? 1 : 0;
+            int selectedIndex = App.SettingsManager.Graphics.VSyncEnabled ? 1 : 0;
             m_vSyncItem.Setup(m_vSyncLabel, m_vSyncLabels, selectedIndex, OnVSyncChanged);
         }
 
         public void RefreshTargetFrameRate()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null || m_targetFrameRateItem == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null || m_targetFrameRateItem == null)
             {
                 return;
             }
@@ -189,7 +189,7 @@ namespace KuroAka
             m_targetFrameRateItem.Setup(
                 m_targetFrameRateLabel,
                 GetTargetFrameRateLabels(),
-                GetTargetFrameRateIndex(SettingsManager.Instance.Graphics.TargetFrameRate),
+                GetTargetFrameRateIndex(App.SettingsManager.Graphics.TargetFrameRate),
                 OnTargetFrameRateChanged);
         }
 
@@ -201,15 +201,15 @@ namespace KuroAka
 
         public void OnClickReset()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
             GraphicsSettingsData defaultGraphics = new GraphicsSettingsData();
             ApplySnapshot(CreateSnapshot(defaultGraphics));
-            SettingsManager.Instance.ApplyGraphics();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.ApplyGraphics();
+            App.SettingsManager.Save();
             UpdateLastAppliedSnapshot();
             Refresh();
         }
@@ -230,7 +230,7 @@ namespace KuroAka
             }
 
             confirmPopup.Show(
-                "¿˚øÎµ«¡ˆ æ ¿∫ ±◊∑°«» º≥¡§ ∫Ø∞ÊªÁ«◊¿Ã ¿÷Ω¿¥œ¥Ÿ.",
+                "Ï†ÅÏö©ÎêòÏßÄ ÏïäÏùÄ Í∑∏ÎûòÌîΩ ÏÑ§Ï†ï Î≥ÄÍ≤ΩÏÇ¨Ìï≠Ïù¥ ÏûàÏäµÎãàÎã§.",
                 () =>
                 {
                     ApplyCurrentGraphicsState();
@@ -241,8 +241,8 @@ namespace KuroAka
                     RestoreLastAppliedState();
                     onClosed?.Invoke();
                 },
-                "¿˚øÎ",
-                "µ«µπ∏Æ±‚");
+                "Ï†ÅÏö©",
+                "ÎêòÎèåÎ¶¨Í∏∞");
         }
 
         private void Initialize()
@@ -264,92 +264,92 @@ namespace KuroAka
 
         private void OnDisplayModeChanged(int selectedIndex)
         {
-            if (SettingsManager.Instance == null || selectedIndex < 0 || selectedIndex >= m_displayModeOptions.Length)
+            if (App.SettingsManager == null || selectedIndex < 0 || selectedIndex >= m_displayModeOptions.Length)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetFullscreenMode(m_displayModeOptions[selectedIndex]);
+            App.SettingsManager.SetFullscreenMode(m_displayModeOptions[selectedIndex]);
             RefreshDisplayMode();
         }
 
         private void OnResolutionChanged(int selectedIndex)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
             Vector2Int resolution = GetResolutionOption(selectedIndex);
-            SettingsManager.Instance.SetResolution(resolution.x, resolution.y);
+            App.SettingsManager.SetResolution(resolution.x, resolution.y);
             RefreshResolution();
         }
 
         private void OnQualityLevelChanged(int selectedIndex)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetQualityLevel(selectedIndex);
+            App.SettingsManager.SetQualityLevel(selectedIndex);
             RefreshQualityLevel();
         }
 
         private void OnVSyncChanged(int selectedIndex)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetVSyncEnabled(selectedIndex > 0);
+            App.SettingsManager.SetVSyncEnabled(selectedIndex > 0);
             RefreshVSync();
         }
 
         private void OnTargetFrameRateChanged(int selectedIndex)
         {
-            if (SettingsManager.Instance == null || m_targetFrameRateOptions == null || selectedIndex < 0 || selectedIndex >= m_targetFrameRateOptions.Length)
+            if (App.SettingsManager == null || m_targetFrameRateOptions == null || selectedIndex < 0 || selectedIndex >= m_targetFrameRateOptions.Length)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetTargetFrameRate(m_targetFrameRateOptions[selectedIndex]);
+            App.SettingsManager.SetTargetFrameRate(m_targetFrameRateOptions[selectedIndex]);
             RefreshTargetFrameRate();
         }
 
         private void ApplyCurrentGraphicsState()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.ApplyGraphics();
-            SettingsManager.Instance.Save();
+            App.SettingsManager.ApplyGraphics();
+            App.SettingsManager.Save();
             UpdateLastAppliedSnapshot();
         }
 
         private void RestoreLastAppliedState()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
             ApplySnapshot(m_lastAppliedSnapshot);
-            SettingsManager.Instance.ApplyGraphics();
+            App.SettingsManager.ApplyGraphics();
             Refresh();
         }
 
         private void UpdateLastAppliedSnapshot()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
+            if (App.SettingsManager == null || App.SettingsManager.Graphics == null)
             {
                 return;
             }
 
-            m_lastAppliedSnapshot = CreateSnapshot(SettingsManager.Instance.Graphics);
+            m_lastAppliedSnapshot = CreateSnapshot(App.SettingsManager.Graphics);
             m_hasAppliedSnapshot = true;
         }
 
@@ -370,26 +370,26 @@ namespace KuroAka
 
         private void ApplySnapshot(GraphicsStateSnapshot snapshot)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetFullscreenMode(snapshot.FullscreenMode);
-            SettingsManager.Instance.SetResolution(snapshot.ResolutionWidth, snapshot.ResolutionHeight);
-            SettingsManager.Instance.SetQualityLevel(snapshot.QualityLevel);
-            SettingsManager.Instance.SetVSyncEnabled(snapshot.VSyncEnabled);
-            SettingsManager.Instance.SetTargetFrameRate(snapshot.TargetFrameRate);
+            App.SettingsManager.SetFullscreenMode(snapshot.FullscreenMode);
+            App.SettingsManager.SetResolution(snapshot.ResolutionWidth, snapshot.ResolutionHeight);
+            App.SettingsManager.SetQualityLevel(snapshot.QualityLevel);
+            App.SettingsManager.SetVSyncEnabled(snapshot.VSyncEnabled);
+            App.SettingsManager.SetTargetFrameRate(snapshot.TargetFrameRate);
         }
 
         private bool HasPendingChanges()
         {
-            if (!m_hasAppliedSnapshot || SettingsManager.Instance == null || SettingsManager.Instance.Graphics == null)
+            if (!m_hasAppliedSnapshot || App.SettingsManager == null || App.SettingsManager.Graphics == null)
             {
                 return false;
             }
 
-            GraphicsStateSnapshot currentSnapshot = CreateSnapshot(SettingsManager.Instance.Graphics);
+            GraphicsStateSnapshot currentSnapshot = CreateSnapshot(App.SettingsManager.Graphics);
             return !AreSnapshotsEqual(currentSnapshot, m_lastAppliedSnapshot);
         }
 
@@ -459,12 +459,12 @@ namespace KuroAka
             switch (fullScreenMode)
             {
                 case FullScreenMode.Windowed:
-                    return "√¢ ∏µÂ";
+                    return "Ï∞Ω Î™®Îìú";
                 case FullScreenMode.ExclusiveFullScreen:
-                    return "¿¸√º»≠∏È";
+                    return "Ï†ÑÏ≤¥ÌôîÎ©¥";
                 case FullScreenMode.FullScreenWindow:
                 case FullScreenMode.MaximizedWindow:
-                    return "≈◊µŒ∏Æ æ¯¥¬ √¢∏µÂ";
+                    return "ÌÖåÎëêÎ¶¨ ÏóÜÎäî Ï∞ΩÎ™®Îìú";
                 default:
                     return fullScreenMode.ToString();
             }

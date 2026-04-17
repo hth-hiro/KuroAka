@@ -80,11 +80,21 @@ namespace KuroAka
         {
             Initialize();
             Refresh();
+
+            if (App.SettingsManager != null)
+            {
+                App.SettingsManager.OnSettingChanged += Refresh;
+            }
         }
 
         private void OnDisable()
         {
             CancelCurrentRebind();
+
+            if (App.SettingsManager != null)
+            {
+                App.SettingsManager.OnSettingChanged -= Refresh;
+            }
         }
 
         public void Refresh()
@@ -100,9 +110,9 @@ namespace KuroAka
                 return;
             }
 
-            if (SettingsManager.Instance != null)
+            if (App.SettingsManager != null)
             {
-                SettingsManager.Instance.CancelInteractiveRebind();
+                App.SettingsManager.CancelInteractiveRebind();
                 return;
             }
 
@@ -153,7 +163,7 @@ namespace KuroAka
                 return;
             }
 
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
@@ -173,7 +183,7 @@ namespace KuroAka
             SetButtonsInteractable(false);
             SetWaitingState(bindingItemIndex, true);
 
-            bool started = SettingsManager.Instance.StartInteractiveRebind(
+            bool started = App.SettingsManager.StartInteractiveRebind(
                 bindingItem.ActionName,
                 bindingItem.BindingId,
                 bindingItem.BindingIndex,
@@ -253,9 +263,9 @@ namespace KuroAka
             }
 
             string bindingText = string.Empty;
-            if (SettingsManager.Instance != null)
+            if (App.SettingsManager != null)
             {
-                bindingText = SettingsManager.Instance.GetBindingDisplayString(
+                bindingText = App.SettingsManager.GetBindingDisplayString(
                     bindingItem.ActionName,
                     bindingItem.BindingId,
                     bindingItem.BindingIndex);

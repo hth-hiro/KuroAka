@@ -50,5 +50,11 @@ namespace KuroAka
 
             m_currentHealth = Mathf.Min(m_maxHealth, m_currentHealth + amount);
         }
+
+        public void ResetHealth()
+        {
+            m_currentHealth = m_maxHealth;
+            m_isAlive = true;
+        }
     }
 }

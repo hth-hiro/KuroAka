@@ -1,12 +1,15 @@
 ﻿using UnityEngine;
 
-// PlayerController
-// MonoBehaviour. 조립과 입력 처리만 담당
-// 상태 로직은 없음
+// Player controller:
+// - consumes input
+// - updates locomotion/traversal/combat/special state machines
 namespace KuroAka
 {
     [RequireComponent(typeof(FPSPlayerMovement))]
     [RequireComponent(typeof(FPSPlayerCombat))]
+    [RequireComponent(typeof(UltimateGaugeController))]
+    [RequireComponent(typeof(PlayerStealthVisibility))]
+    [RequireComponent(typeof(FullscreenSmokeController))]
     public class PlayerController : MonoBehaviour, IPlayerTransitionBroker
     {
         [SerializeField] private FPSPlayerMovement m_movement;
@@ -14,8 +17,10 @@ namespace KuroAka
         [SerializeField] private Animator m_animator;
         [SerializeField] private float m_moveDeadzone = 0.1f;
         [SerializeField] private PlayerInputReader m_playerInputReader;
+        [SerializeField] private UltimateGaugeController m_ultimateGauge;
+        [SerializeField] private PlayerStealthVisibility m_stealthVisibility;
+        [SerializeField] private FullscreenSmokeController m_fullscreenSmokeController;
 
-        private InputBindingManager m_inputBindingManager;
         private StateMachine<PlayerContext> m_locomotionSM;
         private StateMachine<PlayerContext> m_traversalSM;
         private StateMachine<PlayerContext> m_combatSM;
@@ -26,6 +31,7 @@ namespace KuroAka
         private float m_meleeAttackBufferUntil;
         private float m_ropeBufferUntil;
         private float m_executionBufferUntil;
+        private float m_ultimateBufferUntil;
         private float m_reloadBufferUntil;
         private TraversalStateId? m_requestedTraversalState;
         private CombatStateId? m_requestedCombatState;
@@ -42,17 +48,23 @@ namespace KuroAka
             public static readonly int s_isClimbing = Animator.StringToHash("IsClimbing");
             public static readonly int s_isVaulting = Animator.StringToHash("IsVaulting");
             public static readonly int s_jump = Animator.StringToHash("Jump");
-            public static readonly int s_death = Animator.StringToHash("Death");
+            public static readonly int s_dead = Animator.StringToHash("Dead");
         }
 
         private void Awake()
-        {
-            m_inputBindingManager = FindFirstObjectByType<InputBindingManager>();
-
-            m_movement = GetComponent<FPSPlayerMovement>();
+        {            m_movement = GetComponent<FPSPlayerMovement>();
             m_combat = GetComponent<FPSPlayerCombat>();
+            m_ultimateGauge = GetComponent<UltimateGaugeController>();
+            m_stealthVisibility = GetComponent<PlayerStealthVisibility>();
+            m_fullscreenSmokeController = GetComponent<FullscreenSmokeController>();
 
-            m_ctx = new PlayerContext(m_movement, m_combat, m_animator);
+            m_ctx = new PlayerContext(
+                m_movement,
+                m_combat,
+                m_animator,
+                m_ultimateGauge,
+                m_fullscreenSmokeController,
+                m_stealthVisibility);
             m_ctx.TransitionBroker = this;
             m_locomotionSM = new StateMachine<PlayerContext>(m_ctx);
             m_traversalSM = new StateMachine<PlayerContext>(m_ctx);
@@ -69,7 +81,7 @@ namespace KuroAka
 
         private void Start()
         {
-            m_inputBindingManager.SetContext(InputContextType.Gameplay);
+            App.GameStateManager?.TrySetState(GameState.Gameplay, this);
         }
 
         private void Update()
@@ -79,6 +91,7 @@ namespace KuroAka
                 return;
             }
 
+            m_ctx.DidSuccessfulAttackThisFrame = false;
             ApplyInputFromReader();
             ApplyBufferedIntents();
             ResolveBrokerRequests();
@@ -90,8 +103,8 @@ namespace KuroAka
             m_specialSM.Update();
             ResolveBrokerRequests();
 
-            // Vault는 Animator 루트모션(OnAnimatorMove)이 이동을 담당한다.
-            // 여기서 중력/코드 이동을 함께 적용하면 아래로 끌려 떨어질 수 있다.
+            // During vault, movement is driven by Animator root motion (OnAnimatorMove).
+            // Applying regular movement here together would stack displacement unexpectedly.
             if (!m_traversalSM.IsIn(TraversalStateId.Vault)
                 && !m_ctx.RopeConsumesMovement
                 && !m_ctx.ExecutionConsumesMovement)
@@ -113,14 +126,17 @@ namespace KuroAka
             m_ctx.Movement.ApplyRootMotionDelta(sourceAnimator.deltaPosition);
         }
 
-        // 외부 이벤트 (데미지, 낙사 등)
-        // HP 가 0 이 됐을 때 외부(DamageSystem 등)에서 호출
+        // Called by outside systems when HP reaches 0.
         public void OnDead()
         {
             m_isDead = true;
-            KuLogger.Log("[Player] Enter Death");
-            m_ctx.Animator.SetInteger(AnimParams.s_state, (int)AnimatorStateId.Death);
-            m_ctx.Animator.SetTrigger(AnimParams.s_death);
+            m_movement.SetUltimateMoveSpeedMultiplier(1f);
+            m_ultimateGauge.SetUltimateActive(false);
+            m_stealthVisibility.SetStealthed(false);
+            m_fullscreenSmokeController.ResetSmokeImmediately();
+            KuLogger.Log("[Player] Dead");
+            m_ctx.Animator.SetInteger(AnimParams.s_state, (int)AnimatorStateId.Dead);
+            m_ctx.Animator.SetTrigger(AnimParams.s_dead);
             enabled = false;
         }
 
@@ -128,7 +144,7 @@ namespace KuroAka
         {
             Vector2 v = m_playerInputReader.MoveInput;
 
-            // 데드존 처리(전이 흔들림 방지)
+            // Ignore tiny stick jitter/noise around zero input.
             if (v.sqrMagnitude <= m_moveDeadzone * m_moveDeadzone)
             {
                 v = Vector2.zero;
@@ -140,6 +156,8 @@ namespace KuroAka
             m_ctx.JumpPressed = m_playerInputReader.JumpPressed;
             m_ctx.RangedAttackPressed = m_playerInputReader.RangedAttackPressed;
             m_ctx.MeleeAttackPressed = m_playerInputReader.MeleeAttackPressed;
+            m_ctx.ExecutionPressed = m_playerInputReader.ExecutionPressed;
+            m_ctx.UltimatePressed = m_playerInputReader.UltimatePressed;
             m_ctx.ReloadPressed = m_playerInputReader.ReloadPressed;
             m_ctx.RopePressed = m_playerInputReader.RopePressed;
             m_ctx.ForwardHeld = v.y > 0f;
@@ -148,6 +166,7 @@ namespace KuroAka
             if (m_ctx.Movement.IsGrounded)
             {
                 m_ctx.WallClimbLockedUntilGrounded = false;
+                m_ctx.RopeJumpLockedUntilGrounded = false;
             }
 
             if (m_traversalSM.IsIn(TraversalStateId.Vault))
@@ -162,7 +181,12 @@ namespace KuroAka
                 m_executionBufferUntil = Time.time + 0.15f;
             }
 
-            if (m_ctx.RopePressed && !IsSpecialActive)
+            if (m_playerInputReader.UltimatePressed)
+            {
+                m_ultimateBufferUntil = Time.time + 0.15f;
+            }
+
+            if (m_ctx.RopePressed && !IsSpecialBlockingOtherStates())
             {
                 m_ropeBufferUntil = Time.time + 0.12f;
             }
@@ -185,8 +209,8 @@ namespace KuroAka
 
         private void RegisterStates()
         {
-            // 상태 등록
-            // Idle/Walk/Death 는 단순해서 InlineState 로 처리
+            // State registrations.
+            // Idle/Walk are simple enough to keep as InlineState handlers.
             m_locomotionSM.Register(LocomotionStateId.Idle, new InlineState<PlayerContext>(
                 onEnter: OnIdleEnter,
                 onUpdate: OnIdleUpdate,
@@ -208,13 +232,14 @@ namespace KuroAka
             m_traversalSM.Register(TraversalStateId.Rope, new RopeState());
 
             m_combatSM.Register(CombatStateId.None, new InlineState<PlayerContext>());
+            m_combatSM.Register(CombatStateId.Execution, new ExecutionState());
             m_combatSM.Register(CombatStateId.MeleeAttack, new MeleeAttackState());
             m_combatSM.Register(CombatStateId.RangedAttack, new RangedAttackState());
             m_combatSM.Register(CombatStateId.Reload, new ReloadState());
             m_combatSM.Register(CombatStateId.HitReact, new HitReactState());
 
             m_specialSM.Register(SpecialStateId.None, new InlineState<PlayerContext>());
-            m_specialSM.Register(SpecialStateId.Execution, new ExecutionState());
+            m_specialSM.Register(SpecialStateId.SmokeUltimate, new SmokeUltimateState());
         }
 
         private void OnIdleEnter(PlayerContext ctx)
@@ -223,15 +248,16 @@ namespace KuroAka
             ctx.Animator.ResetTrigger(AnimParams.s_jump);
         }
 
-        // InlineState 용 콜백함수
+        // InlineState callbacks.
         private void OnIdleUpdate(PlayerContext ctx)
         {
-            if (ctx.MoveInput.sqrMagnitude > m_moveDeadzone * m_moveDeadzone)
+            if (ctx.MoveInput.sqrMagnitude > m_moveDeadzone * m_moveDeadzone
+                && !ctx.RopeConsumesMovement)
             {
                 RequestLocomotion(LocomotionStateId.Walk);
             }
 
-            if (ctx.JumpPressed && ctx.Movement.CanGroundJump)
+            if (ctx.JumpPressed && ctx.Movement.CanGroundJump && !ctx.RopeJumpLockedUntilGrounded)
             {
                 if (!TryRequestWallClimbFromGroundJump(ctx))
                 {
@@ -254,13 +280,21 @@ namespace KuroAka
 
         private void OnWalkUpdate(PlayerContext ctx)
         {
-            ctx.Movement.RequestWalkMove();
+            if (ctx.RopeConsumesMovement)
+            {
+                RequestLocomotion(LocomotionStateId.Idle);
+            }
+            else
+            {
+                ctx.Movement.RequestWalkMove();
+            }
+
             if (ctx.MoveInput.sqrMagnitude <= m_moveDeadzone * m_moveDeadzone)
             {
                 RequestLocomotion(LocomotionStateId.Idle);
             }
 
-            if (ctx.JumpPressed && ctx.Movement.CanGroundJump)
+            if (ctx.JumpPressed && ctx.Movement.CanGroundJump && !ctx.RopeJumpLockedUntilGrounded)
             {
                 if (!TryRequestWallClimbFromGroundJump(ctx))
                 {
@@ -290,7 +324,7 @@ namespace KuroAka
 
         private int ResolveAnimatorState()
         {
-            if (m_specialSM.IsIn(SpecialStateId.Execution))
+            if (m_combatSM.IsIn(CombatStateId.Execution))
             {
                 return (int)AnimatorStateId.Execution;
             }
@@ -345,12 +379,30 @@ namespace KuroAka
 
         private void ApplyBufferedIntents()
         {
-            if (m_executionBufferUntil > 0f
-                && Time.time <= m_executionBufferUntil
+            bool canUseCombatWhileCurrentSpecial = !IsSpecialBlockingOtherStates();
+
+            bool requestedUltimateThisFrame = false;
+            if (m_ultimateBufferUntil > 0f
+                && Time.time <= m_ultimateBufferUntil
                 && !IsSpecialActive
-                && !IsTraversalActive)
+                && !IsTraversalActive
+                && m_ultimateGauge.IsFull)
             {
-                RequestSpecial(SpecialStateId.Execution);
+                RequestSpecial(SpecialStateId.SmokeUltimate);
+                requestedUltimateThisFrame = true;
+            }
+            else if (m_ultimateBufferUntil > 0f && Time.time > m_ultimateBufferUntil)
+            {
+                m_ultimateBufferUntil = 0f;
+            }
+
+            if (!requestedUltimateThisFrame
+                && m_executionBufferUntil > 0f
+                && Time.time <= m_executionBufferUntil
+                && !IsTraversalActive
+                && canUseCombatWhileCurrentSpecial)
+            {
+                RequestCombat(CombatStateId.Execution);
             }
             else if (m_executionBufferUntil > 0f && Time.time > m_executionBufferUntil)
             {
@@ -359,7 +411,7 @@ namespace KuroAka
 
             if (m_ropeBufferUntil > 0f
                 && Time.time <= m_ropeBufferUntil
-                && !IsSpecialActive)
+                && !IsSpecialBlockingOtherStates())
             {
                 RequestTraversal(TraversalStateId.Rope);
             }
@@ -368,10 +420,12 @@ namespace KuroAka
                 m_ropeBufferUntil = 0f;
             }
 
-            if (m_meleeAttackBufferUntil > 0f
+            bool wantsMeleeThisFrame = m_meleeAttackBufferUntil > 0f
                 && Time.time <= m_meleeAttackBufferUntil
                 && !IsTraversalActive
-                && !IsSpecialActive)
+                && canUseCombatWhileCurrentSpecial;
+
+            if (wantsMeleeThisFrame)
             {
                 RequestCombat(CombatStateId.MeleeAttack);
             }
@@ -380,11 +434,11 @@ namespace KuroAka
                 m_meleeAttackBufferUntil = 0f;
             }
 
-            if (m_rangedAttackBufferUntil > 0f
+            if (!wantsMeleeThisFrame
+                && m_rangedAttackBufferUntil > 0f
                 && Time.time <= m_rangedAttackBufferUntil
                 && !IsTraversalActive
-                && !IsSpecialActive
-                && m_ctx.Combat != null
+                && canUseCombatWhileCurrentSpecial
                 && m_ctx.Combat.CanFire())
             {
                 RequestCombat(CombatStateId.RangedAttack);
@@ -394,20 +448,20 @@ namespace KuroAka
                 m_rangedAttackBufferUntil = 0f;
             }
 
-            if (m_playerInputReader.RangedAttackHeld
+            if (!wantsMeleeThisFrame
+                && m_playerInputReader.RangedAttackHeld
                 && !IsTraversalActive
-                && !IsSpecialActive
-                && m_ctx.Combat != null
+                && canUseCombatWhileCurrentSpecial
                 && m_ctx.Combat.CanFire())
             {
                 RequestCombat(CombatStateId.RangedAttack);
             }
 
-            if (m_reloadBufferUntil > 0f
+            if (!wantsMeleeThisFrame
+                && m_reloadBufferUntil > 0f
                 && Time.time <= m_reloadBufferUntil
                 && !IsTraversalActive
-                && !IsSpecialActive
-                && m_ctx.Combat != null
+                && canUseCombatWhileCurrentSpecial
                 && m_ctx.Combat.CanStartReload())
             {
                 RequestCombat(CombatStateId.Reload);
@@ -438,20 +492,36 @@ namespace KuroAka
             {
                 m_specialSM.TransitionTo(m_requestedSpecialState.Value);
                 m_executionBufferUntil = 0f;
+                m_ultimateBufferUntil = 0f;
             }
 
-            if (m_requestedTraversalState.HasValue && !IsSpecialActive)
+            if (m_requestedTraversalState.HasValue && !IsSpecialBlockingOtherStates())
             {
-                m_traversalSM.TransitionTo(m_requestedTraversalState.Value);
-                m_ropeBufferUntil = 0f;
+                if (m_requestedTraversalState.Value == TraversalStateId.Rope
+                    && m_traversalSM.IsIn(TraversalStateId.Rope))
+                {
+                    m_ropeBufferUntil = 0f;
+                }
+                else
+                {
+                    m_traversalSM.TransitionTo(m_requestedTraversalState.Value);
+                    m_ropeBufferUntil = 0f;
+                }
             }
 
-            if (m_requestedCombatState.HasValue && !IsTraversalActive && !IsSpecialActive)
+            if (m_requestedCombatState.HasValue
+                && !IsTraversalActive
+                && !IsSpecialBlockingOtherStates())
             {
                 m_combatSM.TransitionTo(m_requestedCombatState.Value);
                 if (m_requestedCombatState.Value == CombatStateId.MeleeAttack)
                 {
                     m_meleeAttackBufferUntil = 0f;
+                }
+
+                if (m_requestedCombatState.Value == CombatStateId.Execution)
+                {
+                    m_executionBufferUntil = 0f;
                 }
 
                 if (m_requestedCombatState.Value == CombatStateId.RangedAttack)
@@ -465,9 +535,20 @@ namespace KuroAka
                 }
             }
 
-            if (m_requestedLocomotionState.HasValue && !IsSpecialActive)
+            bool ropeBlocksLocomotion =
+                m_ctx.RopeConsumesMovement || m_ctx.RopeLocksLocomotionTransitions;
+
+            bool canUseLocomotionWhileCurrentSpecial = !IsSpecialBlockingOtherStates();
+            if (m_requestedLocomotionState.HasValue && canUseLocomotionWhileCurrentSpecial)
             {
-                m_locomotionSM.TransitionTo(m_requestedLocomotionState.Value);
+                LocomotionStateId locomotionRequest = m_requestedLocomotionState.Value;
+                bool allowWhileRopeLocked =
+                    ropeBlocksLocomotion && locomotionRequest == LocomotionStateId.Idle;
+
+                if (!ropeBlocksLocomotion || allowWhileRopeLocked)
+                {
+                    m_locomotionSM.TransitionTo(locomotionRequest);
+                }
             }
 
             m_requestedSpecialState = null;
@@ -498,6 +579,11 @@ namespace KuroAka
                 return false;
             }
 
+            if (ctx.RopeJumpLockedUntilGrounded)
+            {
+                return false;
+            }
+
             if (!ctx.ForwardHeld || !ctx.JumpHeld)
             {
                 return false;
@@ -508,7 +594,7 @@ namespace KuroAka
                 return false;
             }
 
-            if (IsSpecialActive || IsTraversalActive)
+            if (IsSpecialBlockingOtherStates() || IsTraversalActive)
             {
                 return false;
             }
@@ -559,6 +645,11 @@ namespace KuroAka
                 return false;
             }
 
+            if (ctx.RopeJumpLockedUntilGrounded)
+            {
+                return false;
+            }
+
             if (!ctx.JumpHeld || !ctx.ForwardHeld)
             {
                 return false;
@@ -569,7 +660,7 @@ namespace KuroAka
                 return false;
             }
 
-            if (IsSpecialActive || IsTraversalActive)
+            if (IsSpecialBlockingOtherStates() || IsTraversalActive)
             {
                 return false;
             }
@@ -580,5 +671,28 @@ namespace KuroAka
 
         public bool IsTraversalActive => m_traversalSM.CurrentId != (int)TraversalStateId.None;
         public bool IsSpecialActive => m_specialSM.CurrentId != (int)SpecialStateId.None;
+
+        private bool IsSmokeUltimateActive()
+        {
+            return m_specialSM.IsIn(SpecialStateId.SmokeUltimate);
+        }
+
+        private bool IsSpecialBlockingOtherStates()
+        {
+            if (!IsSpecialActive)
+            {
+                return false;
+            }
+
+            if (IsSmokeUltimateActive())
+            {
+                return m_ctx.SpecialStateInputLocked;
+            }
+
+            return true;
+        }
     }
 }
+
+
+

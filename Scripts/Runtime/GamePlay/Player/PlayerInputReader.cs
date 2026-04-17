@@ -9,6 +9,7 @@ namespace KuroAka
         [SerializeField] private string m_jumpActionName = "Jump";
         [SerializeField] private string m_ropeActionName = "Rope";
         [SerializeField] private string m_executionActionName = "Execution";
+        [SerializeField] private string m_ultimateActionName = "Ultimate";
         [SerializeField] private string m_rangedAttackActionName = "RangedAttack";
         [SerializeField] private string m_meleeAttackActionName = "MeleeAttack";
         [SerializeField] private string m_reloadActionName = "Reload";
@@ -20,6 +21,7 @@ namespace KuroAka
         private InputAction m_jumpAction;
         private InputAction m_ropeAction;
         private InputAction m_executionAction;
+        private InputAction m_ultimateAction;
         private InputAction m_rangedAttackAction;
         private InputAction m_meleeAttackAction;
         private InputAction m_reloadAction;
@@ -30,6 +32,7 @@ namespace KuroAka
         public bool JumpPressed { get; private set; }
         public bool RopePressed { get; private set; }
         public bool ExecutionPressed { get; private set; }
+        public bool UltimatePressed { get; private set; }
         public bool RangedAttackPressed { get; private set; }
         public bool RangedAttackHeld { get; private set; }
         public bool MeleeAttackPressed { get; private set; }
@@ -37,7 +40,7 @@ namespace KuroAka
 
         private void Awake()
         {
-            m_inputBindingManager = FindFirstObjectByType<InputBindingManager>();
+            m_inputBindingManager = App.InputBindingManager;
         }
 
         private void Start()
@@ -46,6 +49,7 @@ namespace KuroAka
             m_jumpAction = m_inputBindingManager.GetGameplayAction(m_jumpActionName);
             m_ropeAction = m_inputBindingManager.GetGameplayAction(m_ropeActionName);
             m_executionAction = m_inputBindingManager.GetGameplayAction(m_executionActionName);
+            m_ultimateAction = m_inputBindingManager.GetGameplayAction(m_ultimateActionName);
             m_rangedAttackAction = m_inputBindingManager.GetGameplayAction(m_rangedAttackActionName);
             m_meleeAttackAction = m_inputBindingManager.GetGameplayAction(m_meleeAttackActionName);
             m_reloadAction = m_inputBindingManager.GetGameplayAction(m_reloadActionName);
@@ -57,6 +61,7 @@ namespace KuroAka
             m_jumpAction.canceled += OnJumpCanceled;
             m_ropeAction.performed += OnRopePerformed;
             m_executionAction.performed += OnExecutionPerformed;
+            m_ultimateAction.performed += OnUltimatePerformed;
             m_rangedAttackAction.started += OnRangedAttackStarted;
             m_rangedAttackAction.canceled += OnRangedAttackCanceled;
             m_rangedAttackAction.performed += OnRangedAttackPerformed;
@@ -72,6 +77,7 @@ namespace KuroAka
             m_jumpAction.canceled -= OnJumpCanceled;
             m_ropeAction.performed -= OnRopePerformed;
             m_executionAction.performed -= OnExecutionPerformed;
+            m_ultimateAction.performed -= OnUltimatePerformed;
             m_rangedAttackAction.started -= OnRangedAttackStarted;
             m_rangedAttackAction.canceled -= OnRangedAttackCanceled;
             m_rangedAttackAction.performed -= OnRangedAttackPerformed;
@@ -84,6 +90,7 @@ namespace KuroAka
             JumpPressed = false;
             RopePressed = false;
             ExecutionPressed = false;
+            UltimatePressed = false;
             RangedAttackPressed = false;
             MeleeAttackPressed = false;
             ReloadPressed = false;
@@ -123,6 +130,11 @@ namespace KuroAka
         private void OnExecutionPerformed(InputAction.CallbackContext ctx)
         {
             ExecutionPressed = true;
+        }
+
+        private void OnUltimatePerformed(InputAction.CallbackContext ctx)
+        {
+            UltimatePressed = true;
         }
 
         private void OnRangedAttackStarted(InputAction.CallbackContext ctx)

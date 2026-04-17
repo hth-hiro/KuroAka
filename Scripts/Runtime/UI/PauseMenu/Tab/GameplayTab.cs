@@ -1,6 +1,4 @@
-﻿using TMPro;
-using UnityEngine;
-using UnityEngine.UI;
+﻿using UnityEngine;
 
 namespace KuroAka
 {
@@ -11,32 +9,34 @@ namespace KuroAka
         [SerializeField] private NumericSettingItemUI m_crosshairThicknessItem;
         [SerializeField] private NumericSettingItemUI m_crosshairLengthItem;
         [SerializeField] private NumericSettingItemUI m_crosshairOpacityItem;
+        [SerializeField] private NumericSettingItemUI m_crosshairGapItem;
+        [SerializeField] private NumericSettingItemUI m_centerDotSizeItem;
+        [SerializeField] private NumericSettingItemUI m_centerDotOpacityItem;
 
-        [Header("Crosshair Type")]
-        [SerializeField] private Button m_prevCrosshairTypeButton;
-        [SerializeField] private Button m_nextCrosshairTypeButton;
-        [SerializeField] private TextMeshProUGUI m_crosshairTypeValueText;
+        [Header("Option Items")]
+        [SerializeField] private OptionSettingItemUI m_crosshairTypeItem;
+        [SerializeField] private OptionSettingItemUI m_crosshairColorItem;
+        [SerializeField] private OptionSettingItemUI m_useCenterDotItem;
+        [SerializeField] private string m_crosshairTypeLabel = "Crosshair Type";
+        [SerializeField] private string m_crosshairColorLabel = "Crosshair Color";
+        [SerializeField] private string m_useCenterDotLabel = "Center Dot";
         [SerializeField] private string[] m_crosshairTypeLabels;
-
-        [Header("Crosshair Color")]
-        [SerializeField] private Button m_prevCrosshairColorButton;
-        [SerializeField] private Button m_nextCrosshairColorButton;
-        [SerializeField] private TextMeshProUGUI m_crosshairColorValueText;
         [SerializeField] private string[] m_crosshairColorLabels;
+        [SerializeField] private string[] m_useCenterDotLabels;
         [SerializeField] private Color[] m_crosshairColorOptions;
 
         private bool m_isInitialized;
 
         private void OnEnable()
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
             if (!m_isInitialized)
             {
-                BindNumericItems();
+                BindSettingItems();
                 m_isInitialized = true;
             }
 
@@ -45,12 +45,12 @@ namespace KuroAka
 
         public void RefreshUIFromSettings()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Play == null)
+            if (App.SettingsManager == null || App.SettingsManager.Play == null)
             {
                 return;
             }
 
-            PlaySettingsData play = SettingsManager.Instance.Play;
+            PlaySettingsData play = App.SettingsManager.Play;
 
             if (m_sensitivityItem != null)
             {
@@ -72,84 +72,45 @@ namespace KuroAka
                 m_crosshairOpacityItem.RefreshValue(play.CrosshairOpacity);
             }
 
-            UpdateCrosshairTypeText(play.CrosshairType);
-            UpdateCrosshairColorText(play.CrosshairColor);
+            if (m_crosshairGapItem != null)
+            {
+                m_crosshairGapItem.RefreshValue(play.CrosshairGap);
+            }
+
+            if (m_centerDotSizeItem != null)
+            {
+                m_centerDotSizeItem.RefreshValue(play.CenterDotSize);
+            }
+
+            if (m_centerDotOpacityItem != null)
+            {
+                m_centerDotOpacityItem.RefreshValue(play.CenterDotOpacity);
+            }
+
+            if (m_crosshairTypeItem != null)
+            {
+                m_crosshairTypeItem.SetSelectedIndex((int)play.CrosshairType);
+            }
+
+            if (m_crosshairColorItem != null)
+            {
+                m_crosshairColorItem.SetSelectedIndex(GetClosestCrosshairColorIndex(play.CrosshairColor));
+            }
+
+            if (m_useCenterDotItem != null)
+            {
+                m_useCenterDotItem.SetSelectedIndex(play.UseCenterDot ? 1 : 0);
+            }
         }
 
-        public void OnClickPrevCrosshairType()
+        private void BindSettingItems()
         {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Play == null)
+            if (App.SettingsManager == null || App.SettingsManager.Play == null)
             {
                 return;
             }
 
-            int typeCount = System.Enum.GetValues(typeof(PlaySettingsData.CrosshairTypeOption)).Length;
-            int currentIndex = (int)SettingsManager.Instance.Play.CrosshairType;
-            int nextIndex = GetPrevWrappedIndex(currentIndex, typeCount);
-            PlaySettingsData.CrosshairTypeOption nextType = (PlaySettingsData.CrosshairTypeOption)nextIndex;
-
-            SettingsManager.Instance.SetCrosshairType(nextType);
-            SettingsManager.Instance.ApplyPlay();
-            UpdateCrosshairTypeText(nextType);
-        }
-
-        public void OnClickNextCrosshairType()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Play == null)
-            {
-                return;
-            }
-
-            int typeCount = System.Enum.GetValues(typeof(PlaySettingsData.CrosshairTypeOption)).Length;
-            int currentIndex = (int)SettingsManager.Instance.Play.CrosshairType;
-            int nextIndex = GetNextWrappedIndex(currentIndex, typeCount);
-            PlaySettingsData.CrosshairTypeOption nextType = (PlaySettingsData.CrosshairTypeOption)nextIndex;
-
-            SettingsManager.Instance.SetCrosshairType(nextType);
-            SettingsManager.Instance.ApplyPlay();
-            UpdateCrosshairTypeText(nextType);
-        }
-
-        public void OnClickPrevCrosshairColor()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Play == null || m_crosshairColorOptions == null || m_crosshairColorOptions.Length == 0)
-            {
-                return;
-            }
-
-            int currentIndex = GetClosestCrosshairColorIndex(SettingsManager.Instance.Play.CrosshairColor);
-            int nextIndex = GetPrevWrappedIndex(currentIndex, m_crosshairColorOptions.Length);
-            Color nextColor = m_crosshairColorOptions[nextIndex];
-
-            SettingsManager.Instance.SetCrosshairColor(nextColor);
-            SettingsManager.Instance.ApplyPlay();
-            UpdateCrosshairColorText(nextColor);
-        }
-
-        public void OnClickNextCrosshairColor()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Play == null || m_crosshairColorOptions == null || m_crosshairColorOptions.Length == 0)
-            {
-                return;
-            }
-
-            int currentIndex = GetClosestCrosshairColorIndex(SettingsManager.Instance.Play.CrosshairColor);
-            int nextIndex = GetNextWrappedIndex(currentIndex, m_crosshairColorOptions.Length);
-            Color nextColor = m_crosshairColorOptions[nextIndex];
-
-            SettingsManager.Instance.SetCrosshairColor(nextColor);
-            SettingsManager.Instance.ApplyPlay();
-            UpdateCrosshairColorText(nextColor);
-        }
-
-        private void BindNumericItems()
-        {
-            if (SettingsManager.Instance == null || SettingsManager.Instance.Play == null)
-            {
-                return;
-            }
-
-            PlaySettingsData play = SettingsManager.Instance.Play;
+            PlaySettingsData play = App.SettingsManager.Play;
 
             if (m_sensitivityItem != null)
             {
@@ -170,84 +131,211 @@ namespace KuroAka
             {
                 m_crosshairOpacityItem.Initialize(play.CrosshairOpacity, OnCrosshairOpacityCommitted);
             }
+
+            if (m_crosshairGapItem != null)
+            {
+                m_crosshairGapItem.Initialize(play.CrosshairGap, OnCrosshairGapCommitted);
+            }
+
+            if (m_centerDotSizeItem != null)
+            {
+                m_centerDotSizeItem.Initialize(play.CenterDotSize, OnCenterDotSizeCommitted);
+            }
+
+            if (m_centerDotOpacityItem != null)
+            {
+                m_centerDotOpacityItem.Initialize(play.CenterDotOpacity, OnCenterDotOpacityCommitted);
+            }
+
+            if (m_crosshairTypeItem != null)
+            {
+                string[] crosshairTypeOptions = GetCrosshairTypeLabels();
+                m_crosshairTypeItem.Setup(m_crosshairTypeLabel, crosshairTypeOptions, (int)play.CrosshairType, OnCrosshairTypeChanged);
+            }
+
+            if (m_crosshairColorItem != null)
+            {
+                string[] crosshairColorOptions = GetCrosshairColorLabels();
+                int selectedIndex = GetClosestCrosshairColorIndex(play.CrosshairColor);
+                m_crosshairColorItem.Setup(m_crosshairColorLabel, crosshairColorOptions, selectedIndex, OnCrosshairColorChanged);
+            }
+
+            if (m_useCenterDotItem != null)
+            {
+                m_useCenterDotItem.Setup(m_useCenterDotLabel, GetUseCenterDotLabels(), play.UseCenterDot ? 1 : 0, OnUseCenterDotChanged);
+            }
         }
 
         private void OnSensitivityCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetMouseSensitivity(value);
-            SettingsManager.Instance.ApplyPlay();
+            App.SettingsManager.SetMouseSensitivity(value);
+            ApplyPlayPreview();
         }
 
         private void OnCrosshairThicknessCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetCrosshairThickness(value);
-            SettingsManager.Instance.ApplyPlay();
+            App.SettingsManager.SetCrosshairThickness(value);
+            ApplyPlayPreview();
         }
 
         private void OnCrosshairLengthCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetCrosshairLength(value);
-            SettingsManager.Instance.ApplyPlay();
+            App.SettingsManager.SetCrosshairLength(value);
+            ApplyPlayPreview();
         }
 
         private void OnCrosshairOpacityCommitted(float value)
         {
-            if (SettingsManager.Instance == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            SettingsManager.Instance.SetCrosshairOpacity(value);
-            SettingsManager.Instance.ApplyPlay();
+            App.SettingsManager.SetCrosshairOpacity(value);
+            ApplyPlayPreview();
         }
 
-        private void UpdateCrosshairTypeText(PlaySettingsData.CrosshairTypeOption type)
+        private void OnCrosshairGapCommitted(float value)
         {
-            if (m_crosshairTypeValueText == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            int index = (int)type;
-            if (m_crosshairTypeLabels != null && index >= 0 && index < m_crosshairTypeLabels.Length)
-            {
-                m_crosshairTypeValueText.text = m_crosshairTypeLabels[index];
-                return;
-            }
-
-            m_crosshairTypeValueText.text = type.ToString();
+            App.SettingsManager.SetCrosshairGap(value);
+            ApplyPlayPreview();
         }
 
-        private void UpdateCrosshairColorText(Color color)
+        private void OnCenterDotSizeCommitted(float value)
         {
-            if (m_crosshairColorValueText == null)
+            if (App.SettingsManager == null)
             {
                 return;
             }
 
-            int index = GetClosestCrosshairColorIndex(color);
-            if (m_crosshairColorLabels != null && index >= 0 && index < m_crosshairColorLabels.Length)
+            App.SettingsManager.SetCenterDotSize(value);
+            ApplyPlayPreview();
+        }
+
+        private void OnCenterDotOpacityCommitted(float value)
+        {
+            if (App.SettingsManager == null)
             {
-                m_crosshairColorValueText.text = m_crosshairColorLabels[index];
                 return;
             }
 
-            m_crosshairColorValueText.text = $"RGB({Mathf.RoundToInt(color.r * 255f)}, {Mathf.RoundToInt(color.g * 255f)}, {Mathf.RoundToInt(color.b * 255f)})";
+            App.SettingsManager.SetCenterDotOpacity(value);
+            ApplyPlayPreview();
+        }
+
+        private void OnCrosshairTypeChanged(int index)
+        {
+            if (App.SettingsManager == null)
+            {
+                return;
+            }
+
+            PlaySettingsData.CrosshairTypeOption crosshairType = (PlaySettingsData.CrosshairTypeOption)Mathf.Clamp(index, 0, System.Enum.GetValues(typeof(PlaySettingsData.CrosshairTypeOption)).Length - 1);
+            App.SettingsManager.SetCrosshairType(crosshairType);
+            ApplyPlayPreview();
+        }
+
+        private void OnCrosshairColorChanged(int index)
+        {
+            if (App.SettingsManager == null || m_crosshairColorOptions == null || m_crosshairColorOptions.Length == 0)
+            {
+                return;
+            }
+
+            int safeIndex = Mathf.Clamp(index, 0, m_crosshairColorOptions.Length - 1);
+            App.SettingsManager.SetCrosshairColor(m_crosshairColorOptions[safeIndex]);
+            ApplyPlayPreview();
+        }
+
+        private void OnUseCenterDotChanged(int index)
+        {
+            if (App.SettingsManager == null)
+            {
+                return;
+            }
+
+            bool useCenterDot = index > 0;
+            App.SettingsManager.SetUseCenterDot(useCenterDot);
+            ApplyPlayPreview();
+        }
+
+        private void ApplyPlayPreview()
+        {
+            if (App.SettingsManager == null)
+            {
+                return;
+            }
+
+            App.SettingsManager.ApplyPlay();
+        }
+
+        private string[] GetCrosshairTypeLabels()
+        {
+            int typeCount = System.Enum.GetValues(typeof(PlaySettingsData.CrosshairTypeOption)).Length;
+            if (m_crosshairTypeLabels != null && m_crosshairTypeLabels.Length == typeCount)
+            {
+                return m_crosshairTypeLabels;
+            }
+
+            string[] fallbackLabels = new string[typeCount];
+            for (int i = 0; i < typeCount; i++)
+            {
+                fallbackLabels[i] = ((PlaySettingsData.CrosshairTypeOption)i).ToString();
+            }
+
+            return fallbackLabels;
+        }
+
+        private string[] GetCrosshairColorLabels()
+        {
+            if (m_crosshairColorLabels != null && m_crosshairColorOptions != null && m_crosshairColorLabels.Length == m_crosshairColorOptions.Length)
+            {
+                return m_crosshairColorLabels;
+            }
+
+            int colorCount = m_crosshairColorOptions == null ? 0 : m_crosshairColorOptions.Length;
+            string[] fallbackLabels = new string[colorCount];
+            for (int i = 0; i < colorCount; i++)
+            {
+                Color color = m_crosshairColorOptions[i];
+                fallbackLabels[i] = $"RGB({Mathf.RoundToInt(color.r * 255f)}, {Mathf.RoundToInt(color.g * 255f)}, {Mathf.RoundToInt(color.b * 255f)})";
+            }
+
+            return fallbackLabels;
+        }
+
+        private string[] GetUseCenterDotLabels()
+        {
+            if (m_useCenterDotLabels != null && m_useCenterDotLabels.Length == 2)
+            {
+                return m_useCenterDotLabels;
+            }
+
+            return new string[]
+            {
+                "Off",
+                "On",
+            };
         }
 
         private int GetClosestCrosshairColorIndex(Color targetColor)
@@ -272,26 +360,5 @@ namespace KuroAka
 
             return closestIndex;
         }
-
-        private int GetPrevWrappedIndex(int currentIndex, int count)
-        {
-            if (count <= 0)
-            {
-                return 0;
-            }
-
-            return (currentIndex - 1 + count) % count;
-        }
-
-        private int GetNextWrappedIndex(int currentIndex, int count)
-        {
-            if (count <= 0)
-            {
-                return 0;
-            }
-
-            return (currentIndex + 1) % count;
-        }
     }
-
 }

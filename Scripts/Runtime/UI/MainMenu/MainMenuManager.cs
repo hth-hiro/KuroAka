@@ -1,70 +1,86 @@
-﻿using KuroAka;
-using System.Security.Cryptography;
-using UnityEngine;
-using UnityEngine.SceneManagement;
+﻿using UnityEngine;
 
-public class MainMenuManager : MonoBehaviour
+namespace KuroAka
 {
-    [SerializeField] private GameObject m_creditPanel;
-    [SerializeField] private string m_lobbySceneName = "Lobby";
-    [SerializeField] private bool m_hideCreditPanelOnStart = true;
-
-    private void Start()
+    public class MainMenuManager : MonoBehaviour
     {
-        if (!m_hideCreditPanelOnStart)
+        [SerializeField] private GameObject m_creditPanel;
+
+        [Header("Scene Name")]
+        [SerializeField] private string m_lobbySceneName = "Lobby";
+        [SerializeField] private string m_loadingSceneName = "Loading";
+
+        [SerializeField] private bool m_hideCreditPanelOnStart = true;
+
+        [SerializeField] private bool m_useLoading = true;
+
+        private void Start()
         {
-            return;
+            if (m_hideCreditPanelOnStart && m_creditPanel != null)
+            {
+                m_creditPanel.SetActive(false);
+            }
+
+            App.GameStateManager?.TrySetState(GameState.MainMenu, this);
         }
 
-        if (m_creditPanel == null)
+        public void OnClickSettings()
         {
-            return;
+            App.GameStateManager?.TryEnterMenuOverlay();
         }
 
-        m_creditPanel.SetActive(false);
-    }
-
-    public void OnClickSettings()
-    {
-         //PauseMenuManager.Instance?.OpenPauseMenu();
-    }
-
-    public void OpenCreditPanel()
-    {
-        if (m_creditPanel == null)
+        public void OpenCreditPanel()
         {
-            return;
+            if (m_creditPanel == null)
+            {
+                return;
+            }
+
+            m_creditPanel.SetActive(true);
         }
 
-        m_creditPanel.SetActive(true);
-    }
-
-    public void CloseCreditPanel()
-    {
-        if (m_creditPanel == null)
+        public void CloseCreditPanel()
         {
-            return;
+            if (m_creditPanel == null)
+            {
+                return;
+            }
+
+            m_creditPanel.SetActive(false);
         }
 
-        m_creditPanel.SetActive(false);
-    }
-
-    public void StartGame()
-    {
-        if (string.IsNullOrWhiteSpace(m_lobbySceneName))
+        public void StartGame()
         {
-            return;
+            if (string.IsNullOrWhiteSpace(m_lobbySceneName))
+            {
+                return;
+            }
+
+            if (App.SceneLoader == null)
+            {
+                KuLogger.LogError("SceneLoader is not initialized.");
+                return;
+            }
+
+            if (m_useLoading)
+            {
+                App.SceneLoader.Load(m_lobbySceneName, m_loadingSceneName);
+
+            }
+            else
+            {
+                App.SceneLoader.Load(m_lobbySceneName, "");
+                App.GameStateManager.TrySetState(GameState.Loading);
+            }
         }
 
-        SceneManager.LoadScene(m_lobbySceneName);
-    }
-
-    public void QuitGame()
-    {
+        public void QuitGame()
+        {
 #if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
+            UnityEditor.EditorApplication.isPlaying = false;
 #else
-        Application.Quit();
+            Application.Quit();
 #endif
+        }
     }
 }

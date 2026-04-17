@@ -6,6 +6,8 @@ namespace KuroAka
     [RequireComponent(typeof(FPSPlayerMovement))]
     public class FPSPlayerCombat : MonoBehaviour
     {
+        private const int k_meleeOverlapMax = 24;
+
         [Header("Dagger Prefab")]
         [SerializeField] private ThrownDaggerProjectile m_daggerPrefab;
 
@@ -29,14 +31,29 @@ namespace KuroAka
         [SerializeField] private float m_recallMaxDuration = 1.2f;
         [SerializeField] private float m_recallArrivalDistance = 0.25f;
 
+        [Header("Melee")]
+        [SerializeField] private float m_meleeDamage = 40f;
+        [SerializeField] private float m_meleeCooldown = 0.35f;
+        [SerializeField] private LayerMask m_meleeEnemyMask;
+        [SerializeField] private LayerMask m_meleeObstructionMask;
+        [SerializeField] private Vector3 m_meleeRayOriginLocal = new Vector3(0f, 1.2f, 0f);
+        [SerializeField] private Vector3 m_meleeBoxCenterLocal = new Vector3(0f, 0.9f, 0.85f);
+        [SerializeField] private Vector3 m_meleeBoxHalfExtents = new Vector3(0.45f, 0.35f, 0.55f);
+        [SerializeField] private bool m_drawMeleeHitGizmo;
+
         private FPSPlayerMovement m_movement;
 
         private readonly List<ThrownDaggerProjectile> m_daggers = new();
         private readonly Stack<ThrownDaggerProjectile> m_stashed = new();
         private readonly List<ThrownDaggerProjectile> m_active = new();
 
+        private readonly HashSet<int> m_meleeSwingHitDamageableIds = new();
+        private readonly Collider[] m_meleeOverlapBuffer = new Collider[k_meleeOverlapMax];
+        private readonly RaycastHit[] m_meleeObstructionHits = new RaycastHit[1];
+
         private Collider[] m_ownerColliders;
         private float m_nextFireTime;
+        private float m_nextMeleeTime;
 
         public int TotalDaggers => m_totalDaggers;
         public int CurrentAmmo => m_stashed.Count;
@@ -55,11 +72,6 @@ namespace KuroAka
 
         public bool TryFire(Camera aimCamera)
         {
-            if (aimCamera == null)
-            {
-                return false;
-            }
-
             if (!CanFire())
             {
                 return false;
@@ -93,6 +105,70 @@ namespace KuroAka
             );
 
             m_nextFireTime = Time.time + Mathf.Max(0.001f, m_fireCooldown);
+            return true;
+        }
+
+        public bool CanMeleeAttack()
+        {
+            return Time.time >= m_nextMeleeTime;
+        }
+
+        public bool TryMeleeAttack(Camera aimCamera)
+        {
+            if (Time.time < m_nextMeleeTime)
+            {
+                return false;
+            }
+
+            ComputeMeleeBoxPose(aimCamera, out Vector3 boxCenter, out Quaternion boxRotation, out Vector3 halfExtents);
+
+            int overlapCount = Physics.OverlapBoxNonAlloc(
+                boxCenter,
+                halfExtents,
+                m_meleeOverlapBuffer,
+                boxRotation,
+                m_meleeEnemyMask,
+                QueryTriggerInteraction.Ignore);
+
+            Vector3 rayOrigin = transform.position + boxRotation * m_meleeRayOriginLocal;
+
+            m_meleeSwingHitDamageableIds.Clear();
+
+            for (int i = 0; i < overlapCount; i++)
+            {
+                Collider hitCollider = m_meleeOverlapBuffer[i];
+                if (hitCollider == null)
+                {
+                    continue;
+                }
+
+                if (IsOwnerCollider(hitCollider))
+                {
+                    continue;
+                }
+
+                Damageable damageable = hitCollider.GetComponentInParent<Damageable>();
+                if (damageable == null || !damageable.IsAlive)
+                {
+                    continue;
+                }
+
+                int damageableId = damageable.GetInstanceID();
+                if (!m_meleeSwingHitDamageableIds.Add(damageableId))
+                {
+                    continue;
+                }
+
+                Vector3 targetPoint = hitCollider.ClosestPoint(rayOrigin);
+                if (!HasClearMeleeLine(rayOrigin, targetPoint))
+                {
+                    continue;
+                }
+
+                damageable.TryApplyDamage(m_meleeDamage, gameObject);
+            }
+
+            m_nextMeleeTime = Time.time + Mathf.Max(0.001f, m_meleeCooldown);
             return true;
         }
 
@@ -208,6 +284,122 @@ namespace KuroAka
                 }
             }
         }
+
+        private void ComputeMeleeBoxPose(Camera aimCamera, out Vector3 center, out Quaternion rotation, out Vector3 halfExtents)
+        {
+            Vector3 forward;
+            if (aimCamera != null)
+            {
+                forward = aimCamera.transform.forward;
+            }
+            else
+            {
+                forward = transform.forward;
+            }
+
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.0001f)
+            {
+                forward = transform.forward;
+                forward.y = 0f;
+            }
+
+            forward.Normalize();
+            rotation = Quaternion.LookRotation(forward, Vector3.up);
+            center = transform.position + rotation * m_meleeBoxCenterLocal;
+            halfExtents = m_meleeBoxHalfExtents;
+        }
+
+        private bool HasClearMeleeLine(Vector3 rayOrigin, Vector3 targetPoint)
+        {
+            Vector3 toTarget = targetPoint - rayOrigin;
+            float dist = toTarget.magnitude;
+            if (dist < 0.0001f)
+            {
+                return true;
+            }
+
+            Vector3 dir = toTarget / dist;
+            Vector3 origin = rayOrigin;
+            float remaining = dist;
+            const int k_maxOwnerSkips = 8;
+            for (int skip = 0; skip < k_maxOwnerSkips && remaining > 0.0001f; skip++)
+            {
+                int hitCount = Physics.RaycastNonAlloc(
+                    origin,
+                    dir,
+                    m_meleeObstructionHits,
+                    remaining,
+                    m_meleeObstructionMask,
+                    QueryTriggerInteraction.Ignore);
+
+                if (hitCount <= 0)
+                {
+                    return true;
+                }
+
+                Collider blocker = m_meleeObstructionHits[0].collider;
+                if (blocker == null)
+                {
+                    return true;
+                }
+
+                if (!IsOwnerCollider(blocker))
+                {
+                    return false;
+                }
+
+                float advance = Mathf.Max(m_meleeObstructionHits[0].distance, 0.0001f) + 0.02f;
+                if (advance >= remaining)
+                {
+                    return true;
+                }
+
+                origin += dir * advance;
+                remaining -= advance;
+            }
+
+            return true;
+        }
+
+        private bool IsOwnerCollider(Collider collider)
+        {
+            for (int i = 0; i < m_ownerColliders.Length; i++)
+            {
+                if (m_ownerColliders[i] == collider)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+#if UNITY_EDITOR
+        private void OnDrawGizmosSelected()
+        {
+            if (!m_drawMeleeHitGizmo)
+            {
+                return;
+            }
+
+            Camera cam = Camera.main;
+            ComputeMeleeBoxPose(cam, out Vector3 boxCenter, out Quaternion boxRotation, out Vector3 halfExtents);
+
+            Color previousColor = Gizmos.color;
+            Gizmos.color = new Color(1f, 0.45f, 0.1f, 0.9f);
+
+            Matrix4x4 previousMatrix = Gizmos.matrix;
+            Gizmos.matrix = Matrix4x4.TRS(boxCenter, boxRotation, Vector3.one);
+            Gizmos.DrawWireCube(Vector3.zero, halfExtents * 2f);
+            Gizmos.matrix = previousMatrix;
+
+            Vector3 rayOrigin = transform.position + boxRotation * m_meleeRayOriginLocal;
+            Gizmos.DrawSphere(rayOrigin, 0.06f);
+
+            Gizmos.color = previousColor;
+        }
+#endif
     }
 }
 

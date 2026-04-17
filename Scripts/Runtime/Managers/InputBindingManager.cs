@@ -1,10 +1,11 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace KuroAka
 {
     public enum InputContextType
     {
+        None,
         Gameplay,
         UI,
     }

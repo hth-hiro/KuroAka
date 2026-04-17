@@ -9,8 +9,13 @@ namespace KuroAka
         public void OnEnter(PlayerContext owner)
         {
             KuLogger.Log("[Player] Enter RangedAttack");
+            if (!owner.Combat.TryFire(owner.AimCamera))
+            {
+                return;
+            }
+
+            owner.DidSuccessfulAttackThisFrame = true;
             owner.Animator.SetTrigger(s_rangedAttackTrigger);
-            owner.Combat.TryFire(owner.AimCamera);
         }
 
         public void OnUpdate(PlayerContext owner)

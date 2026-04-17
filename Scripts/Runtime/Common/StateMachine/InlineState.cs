@@ -1,7 +1,7 @@
 ﻿using System;
 
 // 별도 클래스 파일이 필요 없는 단순 상태용 헬퍼.
-// Idle, Walk, Death 처럼 OnEnter 한 줄로 끝나는 상태에 사용.
+// Idle, Walk, Dead 처럼 OnEnter 한 줄로 끝나는 상태에 사용.
 //
 // 사용 예:
 //   sm.Register(AnimatorStateId.Idle, new InlineState<PlayerContext>(

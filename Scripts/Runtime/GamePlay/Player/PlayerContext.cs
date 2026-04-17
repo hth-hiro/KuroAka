@@ -21,6 +21,7 @@ namespace KuroAka
     public enum CombatStateId
     {
         None,
+        Execution,
         MeleeAttack,
         RangedAttack,
         Reload,
@@ -30,7 +31,7 @@ namespace KuroAka
     public enum SpecialStateId
     {
         None,
-        Execution,
+        SmokeUltimate,
     }
 
     public interface IPlayerTransitionBroker
@@ -55,12 +56,13 @@ namespace KuroAka
         Climb = 3,
         Vault = 4,
         Rope = 5,
-        Death = 6,
+        Dead = 6,
         Execution = 7,
         RangedAttack = 8,
         Reload = 9,
         MeleeAttack = 10,
         HitReact = 11,
+        SmokeUltimate = 12,
     }
 
     // Context
@@ -72,6 +74,9 @@ namespace KuroAka
         public FPSPlayerMovement Movement { get; }
         public FPSPlayerCombat Combat { get; }
         public Animator Animator { get; }
+        public UltimateGaugeController UltimateGauge { get; }
+        public FullscreenSmokeController FullscreenSmokeController { get; }
+        public PlayerStealthVisibility StealthVisibility { get; }
         public IPlayerTransitionBroker TransitionBroker { get; set; }
 
         public Vector2 MoveInput { get; set; }
@@ -79,19 +84,34 @@ namespace KuroAka
         public bool JumpPressed { get; set; }
         public bool RangedAttackPressed { get; set; }
         public bool MeleeAttackPressed { get; set; }
+        public bool ExecutionPressed { get; set; }
+        public bool UltimatePressed { get; set; }
         public bool ReloadPressed { get; set; }
         public bool RopePressed { get; set; }
         public bool ForwardHeld { get; set; }
         public bool WallClimbLockedUntilGrounded { get; set; }
+        public bool RopeJumpLockedUntilGrounded { get; set; }
+        public bool RopeLocksLocomotionTransitions { get; set; }
         public bool RopeConsumesMovement { get; set; }
         public bool ExecutionConsumesMovement { get; set; }
+        public bool SpecialStateInputLocked { get; set; }
+        public bool DidSuccessfulAttackThisFrame { get; set; }
         public Camera AimCamera { get; set; }
 
-        public PlayerContext(FPSPlayerMovement movement, FPSPlayerCombat combat, Animator animator)
+        public PlayerContext(
+            FPSPlayerMovement movement,
+            FPSPlayerCombat combat,
+            Animator animator,
+            UltimateGaugeController ultimateGauge,
+            FullscreenSmokeController fullscreenSmokeController,
+            PlayerStealthVisibility stealthVisibility)
         {
             Movement = movement;
             Combat = combat;
             Animator = animator;
+            UltimateGauge = ultimateGauge;
+            FullscreenSmokeController = fullscreenSmokeController;
+            StealthVisibility = stealthVisibility;
         }
     }
 }

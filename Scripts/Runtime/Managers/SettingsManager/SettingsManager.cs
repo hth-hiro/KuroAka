@@ -1,3 +1,4 @@
+﻿using KuroAka;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -23,7 +24,7 @@ namespace KuroAka
     /// <summary>
     /// Central manager for loading, storing, changing, applying, and saving game settings.
     /// </summary>
-    public class SettingsManager : Singleton<SettingsManager>
+    public class SettingsManager : MonoBehaviour
     {
         [Header("Input Binding")]
         [SerializeField] private InputActionAsset m_inputActionAsset;
@@ -35,6 +36,8 @@ namespace KuroAka
         private IPlaySettingsApplier m_playSettingsApplier;
         private IControlSettingsApplier m_controlSettingsApplier;
         private InputActionRebindingExtensions.RebindingOperation m_rebindingOperation;
+
+        public event Action OnSettingChanged;
 
         public GameSettingsData CurrentSettings
         {
@@ -74,23 +77,15 @@ namespace KuroAka
             get { return m_rebindingOperation != null; }
         }
 
-        protected override void Awake()
+        protected void Awake()
         {
-            base.Awake();
-
-            if (Instance != this)
-            {
-                return;
-            }
-
             Initialize();
             Load();
         }
 
-        protected override void OnDestroy()
+        protected void OnDestroy()
         {
             CancelInteractiveRebind();
-            base.OnDestroy();
         }
 
         public void SetAudioSettingsApplier(IAudioSettingsApplier applier)
@@ -101,6 +96,12 @@ namespace KuroAka
         public void SetPlaySettingsApplier(IPlaySettingsApplier applier)
         {
             m_playSettingsApplier = applier;
+            if (m_playSettingsApplier == null || Play == null)
+            {
+                return;
+            }
+
+            m_playSettingsApplier.Apply(Play);
         }
 
         public void SetControlSettingsApplier(IControlSettingsApplier applier)
@@ -131,7 +132,30 @@ namespace KuroAka
                 m_settingsSaveService = new SettingsSaveService();
             }
 
+            Control.BindingOverrides.Clear();
+
+            foreach (var map in m_inputActionAsset.actionMaps)
+            {
+                foreach (var action in map.actions)
+                {
+                    for (int i = 0; i < action.bindings.Count; i++)
+                    {
+                        if (!string.IsNullOrEmpty(action.bindings[i].overridePath))
+                        {
+                            Control.BindingOverrides.Add(new BindingOverrideData
+                            {
+                                ActionName = action.name,
+                                BindingId = action.bindings[i].id.ToString(),
+                                OverridePath = action.bindings[i].overridePath
+                            });
+                        }
+                    }
+                }
+            }
+
             m_settingsSaveService.Save(CurrentSettings);
+
+            OnSettingChanged?.Invoke();
         }
 
         public void ApplyGraphics()
@@ -289,32 +313,23 @@ namespace KuroAka
 
         public bool StartInteractiveRebind(string actionName, string bindingId, int fallbackBindingIndex, Action onCanceled, Action onCompleted)
         {
-            if (m_rebindingOperation != null)
-            {
-                return false;
-            }
+            if (m_rebindingOperation != null) return false;
 
             InputAction action = GetGameplayAction(actionName);
-            if (action == null)
-            {
-                return false;
-            }
+            if (action == null) return false;
 
             int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
-            if (!IsValidBindingIndex(action, bindingIndex))
-            {
-                return false;
-            }
+            if (!IsValidBindingIndex(action, bindingIndex)) return false;
 
             InputBinding binding = action.bindings[bindingIndex];
-            if (binding.isComposite)
-            {
-                return false;
-            }
+            if (binding.isComposite) return false;
 
             action.Disable();
-            m_rebindingOperation = action.PerformInteractiveRebinding(bindingIndex)
+
+            // RebindingOperation 설정 시작
+            var rebind = action.PerformInteractiveRebinding(bindingIndex)
                 .WithCancelingThrough("<Keyboard>/escape")
+                // 마우스 이동(위치/델타)만 제외하여 휠과 일반 버튼 입력을 모두 허용합니다.
                 .WithControlsExcluding("<Mouse>/position")
                 .WithControlsExcluding("<Mouse>/delta")
                 .OnCancel(operation =>
@@ -334,7 +349,12 @@ namespace KuroAka
                     onCompleted?.Invoke();
                 });
 
+            // 휠 입력을 우선적으로 처리하려면 Magnitude 체크를 낮게 잡을 수 있습니다.
+            rebind.WithMagnitudeHavingToBeGreaterThan(0.2f);
+
+            m_rebindingOperation = rebind;
             m_rebindingOperation.Start();
+
             return true;
         }
 
@@ -460,6 +480,28 @@ namespace KuroAka
         {
             Play.CrosshairOpacity = Mathf.Clamp01(value);
         }
+
+        public void SetCrosshairGap(float value)
+        {
+            Play.CrosshairGap = Mathf.Max(0.0f, value);
+        }
+
+        public void SetUseCenterDot(bool value)
+        {
+            Play.UseCenterDot = value;
+        }
+
+        public void SetCenterDotSize(float value)
+        {
+            Play.CenterDotSize = Mathf.Max(0.0f, value);
+        }
+
+        public void SetCenterDotOpacity(float value)
+        {
+            Play.CenterDotOpacity = Mathf.Clamp01(value);
+        }
+
+
 
         private void Initialize()
         {
@@ -625,3 +667,7 @@ namespace KuroAka
         }
     }
 }
+
+
+
+

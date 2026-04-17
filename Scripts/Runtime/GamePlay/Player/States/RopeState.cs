@@ -19,8 +19,7 @@ namespace KuroAka
         public float FloorLandingOffset;
         public float WallStandOffMargin;
         public float ArrivalEpsilon;
-        public float CancelDistanceThreshold;
-        public float CancelCarryFactor;
+        public float SpaceReleaseCarryFactor;
         public LayerMask GrapplePlatformMask;
         public LayerMask GrappleWallMask;
         public LayerMask GrappleFloorMask;
@@ -77,6 +76,7 @@ namespace KuroAka
             m_stuckTime = 0f;
             m_punchHoldApplied = false;
             ctx.RopeConsumesMovement = false;
+            ctx.RopeLocksLocomotionTransitions = false;
 
             if (Time.time < s_nextReadyTime)
             {
@@ -154,12 +154,13 @@ namespace KuroAka
 
             SetRopeVisualActive(ctx, false);
             ctx.RopeConsumesMovement = false;
+            ctx.RopeLocksLocomotionTransitions = false;
             KuLogger.Log("[Player] Exit Rope");
         }
 
         public bool CanTransitionTo(int nextStateId)
         {
-            return true;
+            return nextStateId == (int)TraversalStateId.None;
         }
 
         private void UpdateFireVisual(PlayerContext ctx)
@@ -188,17 +189,17 @@ namespace KuroAka
         private void UpdateTravel(PlayerContext ctx)
         {
             RopeConfig ropeConfig = ctx.Movement.RopeConfig;
-            Vector3 current = ctx.Movement.transform.position;
-            float remaining = Vector3.Distance(current, m_moveTarget);
-            bool cancelInput = ctx.JumpPressed || ctx.RangedAttackPressed || ctx.MeleeAttackPressed;
 
-            if (cancelInput && remaining >= ropeConfig.CancelDistanceThreshold)
+            if (ctx.JumpPressed)
             {
-                // Remaining distance >= threshold: cancel rope, keep momentum, then fall with gravity.
-                ctx.Movement.AddCarryVelocity(m_travelDirection * (ctx.Movement.MoveSpeed * ropeConfig.CancelCarryFactor));
+                ctx.RopeJumpLockedUntilGrounded = true;
+                ctx.Movement.AddCarryVelocity(
+                    m_travelDirection * (ctx.Movement.MoveSpeed * ropeConfig.SpaceReleaseCarryFactor));
                 m_phase = RopePhase.Finish;
                 return;
             }
+
+            Vector3 current = ctx.Movement.transform.position;
 
             float speed = Mathf.Max(0.001f, ctx.Movement.MoveSpeed * ropeConfig.MoveSpeedMultiplier);
             Vector3 next = Vector3.MoveTowards(current, m_moveTarget, speed * Time.deltaTime);
@@ -235,6 +236,7 @@ namespace KuroAka
             if (m_targetType == RopeTargetType.Ceiling)
             {
                 ctx.RopeConsumesMovement = false;
+                ctx.RopeLocksLocomotionTransitions = true;
                 m_phase = RopePhase.CeilingDrop;
                 return;
             }

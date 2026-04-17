@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using UnityEngine;
 
@@ -21,7 +21,7 @@ namespace KuroAka
                 string json = JsonUtility.ToJson(targetData, true);
                 if (string.IsNullOrWhiteSpace(json))
                 {
-                    Debug.LogWarning("SettingsSaveService: Generated json is empty.");
+                    KuLogger.LogWarning("SettingsSaveService: Generated json is empty.");
                     return;
                 }
 
@@ -29,7 +29,7 @@ namespace KuroAka
             }
             catch (Exception exception)
             {
-                Debug.LogError($"SettingsSaveService: Failed to save settings. {exception.Message}");
+                KuLogger.LogError($"SettingsSaveService: Failed to save settings. {exception.Message}");
             }
         }
 
@@ -78,7 +78,7 @@ namespace KuroAka
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"SettingsSaveService: Failed to load settings. {exception.Message}");
+                KuLogger.LogWarning($"SettingsSaveService: Failed to load settings. {exception.Message}");
                 return CreateDefaultData();
             }
         }
@@ -101,7 +101,7 @@ namespace KuroAka
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"SettingsSaveService: Failed to delete settings file. {exception.Message}");
+                KuLogger.LogWarning($"SettingsSaveService: Failed to delete settings file. {exception.Message}");
             }
         }
 
