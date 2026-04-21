@@ -15,7 +15,7 @@ namespace KuroAka
         void OnPoolRelease();  // 풀에 반납할 때마다
     }
 
-    public class PoolManager : Singleton<PoolManager>
+    public class PoolManager : MonoBehaviour
     {
         private const int k_defaultCapacity = 10;
         private const int k_defaultMaxSize = 200;

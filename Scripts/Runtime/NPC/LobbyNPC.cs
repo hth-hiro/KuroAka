@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace KuroAka
 {
-    public class LobbyNPC : MonoBehaviour, LobbyMenuManager.IInteractable
+    public class LobbyNPC : MonoBehaviour, LobbySceneController.IInteractable
     {
         [SerializeField] private GameObject m_interactionMenu; // 열어줄 UI 창
         [SerializeField] private Vector3 m_moveOffset = new Vector3(-2.0f, 0, 0); // 왼쪽으로 이동
@@ -56,12 +56,21 @@ namespace KuroAka
             if (!didChangeState)
             {
                 App.GameStateManager.SetInputLock(false);
-                OnClosed?.Invoke(this);
                 return;
             }
 
             App.GameStateManager.SetInputLock(true);
             StartCoroutine(MoveAndOpenRoutine());
+        }
+
+        public void RequestClose()
+        {
+            BeginReturn(GameState.Lobby, null, true);
+        }
+
+        public void RequestEnterStagePreview(Action onReturned)
+        {
+            BeginReturn(GameState.None, onReturned, false);
         }
 
         public void OnReInteract()
@@ -71,36 +80,28 @@ namespace KuroAka
                 return;
             }
 
-            StartCoroutine(MoveToInteractionPositionRoutine());
-        }
-
-        public void RequestClose()
-        {
-            if (m_isMoving)
+            if (m_interactionMenu != null && m_interactionMenu.activeSelf && IsAtInteractionPosition())
             {
                 return;
             }
 
-            KuLogger.Log("LobbyNPC.RequestClose - 닫기 요청 시작");
-            App.GameStateManager.SetInputLock(true);
-            StartCoroutine(ReturnRoutine(GameState.Lobby, null, true));
-        }
-
-        public void RequestEnterStagePreview(Action onReturned)
-        {
-            if (m_isMoving)
-            {
-                return;
-            }
-
-            KuLogger.Log("LobbyNPC.RequestEnterStagePreview - 스테이지 프리뷰 진입 요청 시작");
-            App.GameStateManager.SetInputLock(true);
-            StartCoroutine(ReturnRoutine(GameState.None, onReturned, false));
+            StartCoroutine(ReInteractRoutine());
         }
 
         public void OnClickCloseButton()
         {
             RequestClose();
+        }
+
+        private void BeginReturn(GameState targetState, Action onReturned, bool notifyClosed)
+        {
+            if (m_isMoving)
+            {
+                return;
+            }
+
+            App.GameStateManager.SetInputLock(true);
+            StartCoroutine(ReturnRoutine(targetState, onReturned, notifyClosed));
         }
 
         private IEnumerator MoveAndOpenRoutine()
@@ -113,7 +114,6 @@ namespace KuroAka
             {
                 elapsedTime += Time.deltaTime;
                 float t = elapsedTime / m_duration;
-
                 transform.position = Vector3.Lerp(m_originPosition, targetPosition, t);
                 yield return null;
             }
@@ -132,11 +132,6 @@ namespace KuroAka
 
         private IEnumerator ReturnRoutine(GameState targetState, Action onReturned, bool notifyClosed)
         {
-            if (m_isMoving)
-            {
-                yield break;
-            }
-
             m_isMoving = true;
 
             if (m_interactionMenu != null)
@@ -165,28 +160,28 @@ namespace KuroAka
 
             m_isMoving = false;
 
-            if (notifyClosed)
-            {
-                OnClosed?.Invoke(this);
-            }
-
             if (targetState != GameState.None)
             {
                 App.GameStateManager.TrySetState(targetState);
+            }
+
+            if (notifyClosed)
+            {
+                OnClosed?.Invoke(this);
             }
 
             onReturned?.Invoke();
             App.GameStateManager.SetInputLock(false);
         }
 
-        private IEnumerator MoveToInteractionPositionRoutine()
+        private IEnumerator ReInteractRoutine()
         {
             m_isMoving = true;
             App.GameStateManager.SetInputLock(true);
 
             Vector3 targetPosition = m_originPosition + m_moveOffset;
-            float elapsedTime = 0f;
             Vector3 currentPos = transform.position;
+            float elapsedTime = 0f;
 
             while (elapsedTime < m_duration)
             {
@@ -240,7 +235,6 @@ namespace KuroAka
                 elapsedTime += Time.deltaTime;
                 float t = elapsedTime / m_fadeDuration;
                 float alpha = Mathf.Lerp(startAlpha, endAlpha, t);
-
                 SetInteractionMenuAlpha(alpha);
                 yield return null;
             }
@@ -258,6 +252,12 @@ namespace KuroAka
             m_interactionMenuCanvasGroup.alpha = alpha;
             m_interactionMenuCanvasGroup.interactable = alpha > 0.99f;
             m_interactionMenuCanvasGroup.blocksRaycasts = alpha > 0.99f;
+        }
+
+        private bool IsAtInteractionPosition()
+        {
+            Vector3 targetPosition = m_originPosition + m_moveOffset;
+            return (transform.position - targetPosition).sqrMagnitude <= 0.0001f;
         }
     }
 }

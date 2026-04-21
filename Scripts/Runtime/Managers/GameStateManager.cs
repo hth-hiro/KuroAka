@@ -8,6 +8,7 @@ namespace KuroAka
         Loading,
         LoadingScreen,
         MainMenu,
+        Credit,
         Lobby,
         Gameplay,
         Paused,
@@ -132,9 +133,7 @@ namespace KuroAka
                     break;
 
                 case GameState.MainMenu:
-                    TryEnterMenuOverlay();
-                    break;
-
+                case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Interaction:
                 case GameState.StageSelect:
@@ -182,7 +181,6 @@ namespace KuroAka
         {
             if (fromState == toState) return false;
 
-            // 모든 씬에서 작동 가능해야 함.
             if (fromState == GameState.None) return true;
 
             switch (fromState)
@@ -192,9 +190,12 @@ namespace KuroAka
                         || toState == GameState.Lobby
                         || toState == GameState.Gameplay;
                 case GameState.MainMenu:
-                    return toState == GameState.LoadingScreen
+                    return toState == GameState.Credit
+                        || toState == GameState.LoadingScreen
                         || toState == GameState.Loading
                         || toState == GameState.MenuOverlay;
+                case GameState.Credit:
+                    return toState == GameState.MainMenu;
                 case GameState.LoadingScreen:
                     return toState == GameState.MainMenu
                         || toState == GameState.Lobby
@@ -263,7 +264,7 @@ namespace KuroAka
                 return;
             }
 
-            KuLogger.Log(newState.ToString() + " 으로 전환");
+            KuLogger.Log(newState.ToString() + "로 변경");
 
             StateChanged?.Invoke(previousState, newState);
         }
@@ -304,6 +305,7 @@ namespace KuroAka
             {
                 case GameState.Loading:
                 case GameState.MainMenu:
+                case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
@@ -333,6 +335,7 @@ namespace KuroAka
                     return previousState == GameState.Gameplay ? 0.0f : 1.0f;
                 case GameState.Loading:
                 case GameState.MainMenu:
+                case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Gameplay:
                 case GameState.LoadingScreen:
@@ -351,6 +354,7 @@ namespace KuroAka
             {
                 case GameState.Loading:
                 case GameState.MainMenu:
+                case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
@@ -374,6 +378,7 @@ namespace KuroAka
             {
                 case GameState.Loading:
                 case GameState.MainMenu:
+                case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
@@ -400,6 +405,7 @@ namespace KuroAka
                 case GameState.Disabled:
                     return true;
                 case GameState.MainMenu:
+                case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Gameplay:
                 case GameState.Paused:

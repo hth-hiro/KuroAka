@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace KuroAka
 {
@@ -10,6 +10,7 @@ namespace KuroAka
         public static SceneLoader SceneLoader { get; private set; }
         public static InputBindingManager InputBindingManager { get; private set; }
         public static GameStateManager GameStateManager { get; private set; }
+        public static PoolManager PoolManager { get; private set; }
         public static bool IsInitialized
         {
             get { return m_isInitialized; }
@@ -29,6 +30,7 @@ namespace KuroAka
             SceneLoader = gameObject.GetComponent<SceneLoader>();
             InputBindingManager = gameObject.GetComponent<InputBindingManager>();
             GameStateManager = gameObject.GetComponent<GameStateManager>();
+            PoolManager = gameObject.GetComponent<PoolManager>();
         }
 
         private void OnDestroy()
@@ -51,6 +53,11 @@ namespace KuroAka
             if (GameStateManager != null && GameStateManager.gameObject == gameObject)
             {
                 GameStateManager = null;
+            }
+
+            if (PoolManager != null && PoolManager.gameObject == gameObject)
+            {
+                PoolManager = null;
             }
 
             m_isInitialized = false;
