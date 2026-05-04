@@ -143,11 +143,16 @@ namespace KuroAka
             }
 
             GraphicsSettingsData graphics = App.SettingsManager.Graphics;
+            bool useDisplayResolution = UsesDisplayResolution(graphics.FullscreenMode);
+            string displayResolutionOverride = useDisplayResolution ? GetDisplayResolutionLabel() : string.Empty;
+
             m_resolutionItem.Setup(
                 m_resolutionLabel,
                 GetResolutionLabels(),
                 GetClosestResolutionIndex(graphics.ResolutionWidth, graphics.ResolutionHeight),
                 OnResolutionChanged);
+            m_resolutionItem.SetInteractable(!useDisplayResolution);
+            m_resolutionItem.SetValueTextOverride(displayResolutionOverride);
         }
 
         public void RefreshQualityLevel()
@@ -270,13 +275,19 @@ namespace KuroAka
             }
 
             App.SettingsManager.SetFullscreenMode(m_displayModeOptions[selectedIndex]);
-            RefreshDisplayMode();
+            Refresh();
         }
 
         private void OnResolutionChanged(int selectedIndex)
         {
             if (App.SettingsManager == null)
             {
+                return;
+            }
+
+            if (UsesDisplayResolution(App.SettingsManager.Graphics.FullscreenMode))
+            {
+                RefreshResolution();
                 return;
             }
 
@@ -475,6 +486,18 @@ namespace KuroAka
             return $"{width} x {height}";
         }
 
+        private string GetDisplayResolutionLabel()
+        {
+            Resolution currentResolution = Screen.currentResolution;
+            if (currentResolution.width > 0 && currentResolution.height > 0)
+            {
+                return GetResolutionLabel(currentResolution.width, currentResolution.height);
+            }
+
+            GraphicsSettingsData graphics = App.SettingsManager.Graphics;
+            return GetResolutionLabel(graphics.ResolutionWidth, graphics.ResolutionHeight);
+        }
+
         private string GetTargetFrameRateLabel(int targetFrameRate)
         {
             if (targetFrameRate < 0)
@@ -590,6 +613,12 @@ namespace KuroAka
             }
 
             return 0;
+        }
+
+        private bool UsesDisplayResolution(FullScreenMode fullScreenMode)
+        {
+            return fullScreenMode == FullScreenMode.FullScreenWindow
+                || fullScreenMode == FullScreenMode.MaximizedWindow;
         }
     }
 }

@@ -1,4 +1,4 @@
-namespace KuroAka
+﻿namespace KuroAka
 {
     public class EnemyComebackState : IState<EnemyContext>
     {
@@ -6,7 +6,7 @@ namespace KuroAka
         {
             owner.Controller.OnStateEnter(EnemyStateId.Comeback);
             owner.Controller.SetAgentSpeed(owner.Config.PatrolSpeedMultiplier);
-            owner.Agent.isStopped = false;
+            EnemyNavMeshGuards.SetStopped(owner.Agent, false);
             owner.Controller.TrySetDestination(owner.Controller.GetPatrolAnchor());
         }
 

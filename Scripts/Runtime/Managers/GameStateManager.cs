@@ -11,6 +11,8 @@ namespace KuroAka
         Credit,
         Lobby,
         Gameplay,
+        Clear,
+        Fail,
         Paused,
         MenuOverlay,
         Interaction,
@@ -42,12 +44,12 @@ namespace KuroAka
 
         private void Start()
         {
-            if (!m_applyDefaultStateOnStart)
-            {
-                return;
-            }
+            ApplyState(CurrentState, false);
 
-            ApplyState(m_defaultState, false);
+            if (m_applyDefaultStateOnStart)
+            {
+                ApplyState(m_defaultState, false);
+            }
         }
 
         public bool TrySetState(GameState newState)
@@ -115,7 +117,7 @@ namespace KuroAka
             IsInputLocked = isLocked;
         }
 
-        public void HandleEscape()
+        public void HandleEscapeInput()
         {
             if (IsInputLocked)
             {
@@ -124,19 +126,25 @@ namespace KuroAka
 
             switch (CurrentState)
             {
+                case GameState.Credit:
+                    TrySetState(GameState.MainMenu);
+                    break;
+
                 case GameState.MenuOverlay:
                     TryCloseMenuOverlay();
                     break;
 
                 case GameState.Gameplay:
-                    TogglePause();
+                case GameState.None:
+                    TryEnterMenuOverlay();
                     break;
 
-                case GameState.MainMenu:
-                case GameState.Credit:
-                case GameState.Lobby:
+                case GameState.Clear:
+                case GameState.Fail:
                 case GameState.Interaction:
                 case GameState.StageSelect:
+                case GameState.MainMenu:
+                case GameState.Lobby:
                 default:
                     break;
             }
@@ -175,6 +183,11 @@ namespace KuroAka
         public bool IsState(GameState state)
         {
             return CurrentState == state;
+        }
+
+        public bool IsGameplayLikeState(GameState state)
+        {
+            return state == GameState.Gameplay || state == GameState.None;
         }
 
         private bool CanTransition(GameState fromState, GameState toState)
@@ -217,12 +230,21 @@ namespace KuroAka
                         || toState == GameState.Interaction
                         || toState == GameState.MenuOverlay;
                 case GameState.Gameplay:
-                    return toState == GameState.Paused
+                    return toState == GameState.Clear
+                        || toState == GameState.Fail
+                        || toState == GameState.Paused
                         || toState == GameState.MenuOverlay
                         || toState == GameState.Result
                         || toState == GameState.LoadingScreen
                         || toState == GameState.Cutscene
                         || toState == GameState.Interaction;
+                case GameState.Clear:
+                case GameState.Fail:
+                    return toState == GameState.Result
+                        || toState == GameState.MenuOverlay
+                        || toState == GameState.LoadingScreen
+                        || toState == GameState.MainMenu
+                        || toState == GameState.Lobby;
                 case GameState.Paused:
                     return toState == GameState.Gameplay
                         || toState == GameState.MainMenu
@@ -294,6 +316,8 @@ namespace KuroAka
                 case GameState.StageSelect:
                 case GameState.Gameplay:
                     return PreviousState;
+                case GameState.None:
+                    return GameState.Gameplay;
                 default:
                     return GameState.Disabled;
             }
@@ -307,6 +331,8 @@ namespace KuroAka
                 case GameState.MainMenu:
                 case GameState.Credit:
                 case GameState.Lobby:
+                case GameState.Clear:
+                case GameState.Fail:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
                 case GameState.Result:
@@ -315,6 +341,7 @@ namespace KuroAka
                     return InputContextType.UI;
                 case GameState.Gameplay:
                 case GameState.Cutscene:
+                case GameState.None:
                     return InputContextType.Gameplay;
                 case GameState.LoadingScreen:
                 case GameState.Disabled:
@@ -327,6 +354,8 @@ namespace KuroAka
         {
             switch (state)
             {
+                case GameState.Clear:
+                case GameState.Fail:
                 case GameState.Paused:
                 case GameState.Result:
                 case GameState.Disabled:
@@ -356,6 +385,8 @@ namespace KuroAka
                 case GameState.MainMenu:
                 case GameState.Credit:
                 case GameState.Lobby:
+                case GameState.Clear:
+                case GameState.Fail:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
                 case GameState.Interaction:
@@ -380,6 +411,8 @@ namespace KuroAka
                 case GameState.MainMenu:
                 case GameState.Credit:
                 case GameState.Lobby:
+                case GameState.Clear:
+                case GameState.Fail:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
                 case GameState.Interaction:
@@ -387,10 +420,13 @@ namespace KuroAka
                 case GameState.StageSelect:
                 case GameState.Disabled:
                     return CursorLockMode.None;
+
                 case GameState.LoadingScreen:
                 case GameState.Gameplay:
                 case GameState.Cutscene:
                 case GameState.None:
+                    return CursorLockMode.Locked;
+
                 default:
                     return CursorLockMode.Locked;
             }
@@ -408,6 +444,8 @@ namespace KuroAka
                 case GameState.Credit:
                 case GameState.Lobby:
                 case GameState.Gameplay:
+                case GameState.Clear:
+                case GameState.Fail:
                 case GameState.Paused:
                 case GameState.MenuOverlay:
                 case GameState.Interaction:

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace KuroAka
@@ -40,6 +40,8 @@ namespace KuroAka
         public float AttackDelay = 0.5f;
 
         [Header("Navigation")]
+        [Tooltip("스폰·리셋 시 현재 위치에서 NavMesh 표면을 찾는 최대 거리.")]
+        public float NavMeshSnapSearchDistance = 32f;
         public float StoppingDistance = 1.5f;
         public float RotationWhenDamagedPerSecond = 180f;
         public float PatrolSpeedMultiplier = 0.6f;
@@ -50,5 +52,11 @@ namespace KuroAka
         public LayerMask TargetMask = ~0;
         public LayerMask ObstacleMask = ~0;
         public bool RequireLineOfSight = false;
+        [Tooltip("수평 시야 각(도). 360이면 전방향(각도 제한 없음).")]
+        [Range(1f, 360f)] public float DetectHorizontalAngle = 360f;
+        [Tooltip("탐지 거리를 XZ 평면 거리로 계산할지(끄면 3D 거리).")]
+        public bool UseHorizontalDistanceForDetect = false;
+        [Tooltip("은신 중 유효 탐지 반경 = DetectRadius * 이 값. 0이면 은신 시 거리 탐지 불가.")]
+        [Range(0f, 1f)] public float StealthPassiveDetectMultiplier = 0f;
     }
 }

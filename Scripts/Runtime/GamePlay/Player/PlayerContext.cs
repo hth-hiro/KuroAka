@@ -42,6 +42,7 @@ namespace KuroAka
         void RequestSpecial(SpecialStateId stateId);
         void RequestTraversalExit();
         void RequestSpecialExit();
+        void ClearExecutionInputBuffer();
         bool TryRequestWallClimbFromAir(PlayerContext ctx);
         bool IsTraversalActive { get; }
         bool IsSpecialActive { get; }

@@ -6,10 +6,13 @@ namespace KuroAka
     {
         [SerializeField] private GameObject m_hudRoot;
 
+        [Header("HUD References")]
         [SerializeField] private HealthBarUI m_healthBarUI;
         [SerializeField] private AmmoUI m_ammoUI;
-        [SerializeField] private SkillCooldownUI m_skillCooldownUI;
+        [SerializeField] private SkillCooldownUI m_skill1CooldownUI;
+        [SerializeField] private SkillCooldownUI m_skill2CooldownUI;
         [SerializeField] private CrosshairUI m_crosshairUI;
+        //[SerializeField] private QuickSlotUI m_quickSlotUI;
 
         public void SetHealth(float current, float max)
         {
@@ -31,24 +34,57 @@ namespace KuroAka
             m_ammoUI.SetValue(current, max);
         }
 
-        public void SetSkillCooldown(float remain, float max)
+        public void SetSkill1Casting()
         {
-            if (m_skillCooldownUI == null)
+            if (m_skill1CooldownUI == null)
             {
                 return;
             }
 
-            m_skillCooldownUI.SetCooldown(remain, max);
+            m_skill1CooldownUI.SetCasting();
         }
 
-        public void SetSkillReady(bool isReady)
+        public void SetSkill2Casting()
         {
-            if (m_skillCooldownUI == null)
+            if (m_skill2CooldownUI == null)
             {
                 return;
             }
 
-            m_skillCooldownUI.SetReady(isReady);
+            m_skill2CooldownUI.SetCasting();
+        }
+
+        public void SetSkill1Cooldown(float remain, float max)
+        {
+            if (m_skill1CooldownUI == null)
+            {
+                return;
+            }
+
+            m_skill1CooldownUI.SetCooldown(remain, max);
+        }
+
+        public void SetSkill2Cooldown(float remain, float max)
+        {
+            if (m_skill2CooldownUI == null)
+            {
+                return;
+            }
+
+            m_skill2CooldownUI.SetCooldown(remain, max);
+        }
+
+        public void ClearSkillCooldowns()
+        {
+            if (m_skill1CooldownUI != null)
+            {
+                m_skill1CooldownUI.Clear();
+            }
+
+            if (m_skill2CooldownUI != null)
+            {
+                m_skill2CooldownUI.Clear();
+            }
         }
 
         public void SetCrosshairVisible(bool isVisible)
@@ -61,16 +97,6 @@ namespace KuroAka
             m_crosshairUI.SetVisible(isVisible);
         }
 
-        public void SetCrosshairSpread(float spread)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetSpread(spread);
-        }
-
         public void ApplyCrosshairViewData(CrosshairViewData viewData)
         {
             if (m_crosshairUI == null)
@@ -79,96 +105,6 @@ namespace KuroAka
             }
 
             m_crosshairUI.ApplyViewData(viewData);
-        }
-
-        public void SetCrosshairColor(Color color)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetColor(color);
-        }
-
-        public void SetCrosshairType(CrosshairViewData.CrosshairType crosshairType)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetCrosshairType(crosshairType);
-        }
-
-        public void SetCrosshairThickness(float thickness)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetThickness(thickness);
-        }
-
-        public void SetCrosshairLength(float length)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetLength(length);
-        }
-
-        public void SetCrosshairGap(float gap)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetGap(gap);
-        }
-
-        public void SetCrosshairOpacity(float opacity)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetOpacity(opacity);
-        }
-
-        public void SetCrosshairUseCenterDot(bool useCenterDot)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetUseCenterDot(useCenterDot);
-        }
-
-        public void SetCrosshairCenterDotSize(float size)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetCenterDotSize(size);
-        }
-
-        public void SetCrosshairCenterDotOpacity(float opacity)
-        {
-            if (m_crosshairUI == null)
-            {
-                return;
-            }
-
-            m_crosshairUI.SetCenterDotOpacity(opacity);
         }
 
         public void ClearHealth()
@@ -193,12 +129,12 @@ namespace KuroAka
 
         public void ClearSkillCooldown()
         {
-            if (m_skillCooldownUI == null)
+            if (m_skill1CooldownUI == null)
             {
                 return;
             }
 
-            m_skillCooldownUI.Clear();
+            m_skill1CooldownUI.Clear();
         }
 
         public void ClearCrosshair()

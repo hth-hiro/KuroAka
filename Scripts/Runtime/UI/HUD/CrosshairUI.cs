@@ -54,7 +54,7 @@ namespace KuroAka
         {
             ApplyViewData(CrosshairViewData.Default);
             SetVisible(false);
-            SetSpread(0.0f);
+            //SetSpread(0.0f);
         }
 
         public void SetVisible(bool isVisible)
@@ -64,71 +64,71 @@ namespace KuroAka
             UpdateShape();
         }
 
-        public void SetSpread(float spread)
-        {
-            m_currentSpread = ClampGap(spread);
-            UpdateSize();
-            UpdatePosition();
-        }
+        //public void SetSpread(float spread)
+        //{
+        //    m_currentSpread = ClampGap(spread);
+        //    UpdateSize();
+        //    UpdatePosition();
+        //}
 
-        public void SetColor(Color color)
-        {
-            m_currentColor = color;
-            UpdateColor();
-        }
+        //public void SetColor(Color color)
+        //{
+        //    m_currentColor = color;
+        //    UpdateColor();
+        //}
 
-        public void SetCrosshairType(CrosshairViewData.CrosshairType crosshairType)
-        {
-            m_currentType = crosshairType;
-            UpdateShape();
-            UpdateSize();
-            UpdatePosition();
-            UpdateColor();
-        }
+        //public void SetCrosshairType(CrosshairViewData.CrosshairType crosshairType)
+        //{
+        //    m_currentType = crosshairType;
+        //    UpdateShape();
+        //    UpdateSize();
+        //    UpdatePosition();
+        //    UpdateColor();
+        //}
 
-        public void SetThickness(float thickness)
-        {
-            m_currentThickness = ClampThickness(thickness);
-            UpdateSize();
-        }
+        //public void SetThickness(float thickness)
+        //{
+        //    m_currentThickness = ClampThickness(thickness);
+        //    UpdateSize();
+        //}
 
-        public void SetLength(float length)
-        {
-            m_currentLength = ClampLength(length);
-            UpdateSize();
-        }
+        //public void SetLength(float length)
+        //{
+        //    m_currentLength = ClampLength(length);
+        //    UpdateSize();
+        //}
 
-        public void SetOpacity(float opacity)
-        {
-            m_currentOpacity = ClampOpacity(opacity);
-            UpdateColor();
-        }
+        //public void SetOpacity(float opacity)
+        //{
+        //    m_currentOpacity = ClampOpacity(opacity);
+        //    UpdateColor();
+        //}
 
-        public void SetGap(float gap)
-        {
-            m_gap = ClampGap(gap);
-            UpdateSize();
-            UpdatePosition();
-        }
+        //public void SetGap(float gap)
+        //{
+        //    m_gap = ClampGap(gap);
+        //    UpdateSize();
+        //    UpdatePosition();
+        //}
 
-        public void SetUseCenterDot(bool useCenterDot)
-        {
-            m_useCenterDot = useCenterDot;
-            UpdateShape();
-            UpdateColor();
-        }
+        //public void SetUseCenterDot(bool useCenterDot)
+        //{
+        //    m_useCenterDot = useCenterDot;
+        //    UpdateShape();
+        //    UpdateColor();
+        //}
 
-        public void SetCenterDotSize(float size)
-        {
-            m_centerDotSize = ClampCenterDotSize(size);
-            UpdateSize();
-        }
+        //public void SetCenterDotSize(float size)
+        //{
+        //    m_centerDotSize = ClampCenterDotSize(size);
+        //    UpdateSize();
+        //}
 
-        public void SetCenterDotOpacity(float opacity)
-        {
-            m_centerDotOpacity = ClampCenterDotOpacity(opacity);
-            UpdateColor();
-        }
+        //public void SetCenterDotOpacity(float opacity)
+        //{
+        //    m_centerDotOpacity = ClampCenterDotOpacity(opacity);
+        //    UpdateColor();
+        //}
 
         private void UpdateVisibility()
         {

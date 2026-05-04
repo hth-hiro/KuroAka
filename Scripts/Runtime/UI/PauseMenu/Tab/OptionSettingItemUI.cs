@@ -14,6 +14,7 @@ namespace KuroAka
 
         private string m_label;
         private string[] m_options = Array.Empty<string>();
+        private string m_valueTextOverride = string.Empty;
         private int m_selectedIndex;
         private Action<int> m_onSelectionChanged;
         private bool m_isInitialized;
@@ -46,6 +47,25 @@ namespace KuroAka
             Refresh();
         }
 
+        public void SetInteractable(bool isInteractable)
+        {
+            if (m_prevButton != null)
+            {
+                m_prevButton.interactable = isInteractable;
+            }
+
+            if (m_nextButton != null)
+            {
+                m_nextButton.interactable = isInteractable;
+            }
+        }
+
+        public void SetValueTextOverride(string valueTextOverride)
+        {
+            m_valueTextOverride = valueTextOverride ?? string.Empty;
+            Refresh();
+        }
+
         public void Refresh()
         {
             if (m_labelText != null)
@@ -55,7 +75,7 @@ namespace KuroAka
 
             if (m_valueText != null)
             {
-                m_valueText.text = GetSelectedOptionText();
+                m_valueText.text = string.IsNullOrEmpty(m_valueTextOverride) ? GetSelectedOptionText() : m_valueTextOverride;
             }
         }
 

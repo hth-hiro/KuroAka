@@ -64,6 +64,7 @@ namespace KuroAka
             MoveSpeedMultiplier = 2f,
             AimAssistRadius = 2.2f,
             AimPointSearchDepth = 20f,
+            PlatformAssistMinDistance = 2.5f,
             PlatformForwardDotMin = 0f,
             PlatformInset = 0.45f,
             PlatformLandingOffset = 0.1f,
@@ -75,6 +76,7 @@ namespace KuroAka
             PunchTrigger = "Rope",
             PunchStateName = "Rope",
             PunchHoldNormalizedTime = 0.22f,
+            DebugPlatformSearch = false,
         };
 
         [Header("Execution Skill")]
@@ -82,11 +84,16 @@ namespace KuroAka
         {
             Cooldown = 8f,
             DetectRadius = 1f,
+            AimLockRadius = 1f,
+            AimLockRadiusUi = 1.2f,
+            AimLockAnchorOffset = new Vector3(0f, 1f, 0f),
             Damage = 150f,
             BehindLocalOffset = new Vector3(0f, 0f, -1f),
             MaxAimDistance = 30f,
             DashDistance = 10f,
             DashSpeedMultiplier = 3f,
+            RequireLineOfSight = true,
+            ObstacleMask = ~0,
         };
 
         [Header("Smoke Ultimate Skill")]
@@ -116,6 +123,8 @@ namespace KuroAka
         private readonly RaycastHit[] m_wallHits = new RaycastHit[8];
 
         private float m_executionNextReadyTime;
+        private bool m_isRopeCasting;
+        private bool m_isExecutionCasting;
         private float m_ultimateMoveSpeedMultiplier = 1f;
 
         public bool IsGrounded => m_isGrounded;
@@ -133,7 +142,12 @@ namespace KuroAka
         public CharacterController Controller => m_characterController;
         public Vector3 Velocity => m_velocity;
 
-        public bool IsExecutionReady => Time.time >= m_executionNextReadyTime;
+        public bool IsExecutionReady => !m_isExecutionCasting && Time.time >= m_executionNextReadyTime;
+        public bool IsRopeCasting => m_isRopeCasting;
+        public bool IsExecutionCasting => m_isExecutionCasting;
+        public float RopeCooldownDuration => Mathf.Max(0f, m_ropeConfig.Cooldown);
+        public float ExecutionCooldownDuration => Mathf.Max(0f, m_executionConfig.Cooldown);
+        public float ExecutionCooldownRemaining => Mathf.Max(0f, m_executionNextReadyTime - Time.time);
 
         private void Awake()
         {
@@ -285,7 +299,7 @@ namespace KuroAka
                     m_isGrounded = true;
                     m_lastTimeGrounded = Time.time;
 
-                    if (hit.distance > m_characterController.skinWidth)
+                    if (!m_isClimbing && hit.distance > m_characterController.skinWidth)
                     {
                         m_characterController.Move(Vector3.down * hit.distance);
                     }
@@ -473,20 +487,37 @@ namespace KuroAka
             return Mathf.Lerp(minV, maxV, t);
         }
 
-        public bool TryBeginExecutionCooldown()
+        public bool TryBeginExecutionCast()
         {
             if (!IsExecutionReady)
             {
                 return false;
             }
 
-            m_executionNextReadyTime = Time.time + m_executionConfig.Cooldown;
+            m_isExecutionCasting = true;
             return true;
+        }
+
+        public void BeginRopeCast()
+        {
+            m_isRopeCasting = true;
+        }
+
+        public void EndRopeCast()
+        {
+            m_isRopeCasting = false;
+        }
+
+        public void CompleteExecutionCastAndStartCooldown()
+        {
+            m_executionNextReadyTime = Time.time + m_executionConfig.Cooldown;
+            m_isExecutionCasting = false;
         }
 
         public void ResetExecutionCooldown()
         {
             m_executionNextReadyTime = Time.time;
+            m_isExecutionCasting = false;
         }
 
         public void SetUltimateMoveSpeedMultiplier(float multiplier)

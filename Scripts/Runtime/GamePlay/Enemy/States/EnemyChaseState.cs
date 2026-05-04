@@ -1,4 +1,4 @@
-namespace KuroAka
+﻿namespace KuroAka
 {
     public class EnemyChaseState : IState<EnemyContext>
     {
@@ -7,7 +7,7 @@ namespace KuroAka
             owner.Controller.OnStateEnter(EnemyStateId.Chase);
             owner.Controller.SetAgentSpeed(owner.Config.ChaseSpeedMultiplier);
             owner.Controller.MarkChaseStart();
-            owner.Agent.isStopped = false;
+            EnemyNavMeshGuards.SetStopped(owner.Agent, false);
         }
 
         public void OnUpdate(EnemyContext owner)

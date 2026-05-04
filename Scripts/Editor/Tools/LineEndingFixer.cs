@@ -8,16 +8,25 @@ namespace KuroAka.Editor
 {
     public class LineEndingsFixer : EditorWindow
     {
+        private const string k_crLf = "\r\n";
+        private const string k_lf = "\n";
+        private const string k_cr = "\r";
+
+        private static readonly UTF8Encoding s_utf8EncodingWithBom = new UTF8Encoding(true);
+
         private List<string> m_invalidFiles = new List<string>();
         private Vector2 m_scrollPos;
 
         [MenuItem("Tools/Line Endings Fixer")]
-        public static void ShowWindow() => GetWindow<LineEndingsFixer>("Line Ending Fixer");
+        public static void ShowWindow()
+        {
+            GetWindow<LineEndingsFixer>("Line Ending Fixer");
+        }
 
         private void OnGUI()
         {
             GUILayout.Space(10);
-            GUILayout.Label("Line Endings Checker (Target: LF)", EditorStyles.boldLabel);
+            GUILayout.Label("Line Endings Checker (Target: CRLF)", EditorStyles.boldLabel);
             GUILayout.Space(5);
 
             if (GUILayout.Button("Scan Project (.cs files)", GUILayout.Height(30)))
@@ -29,9 +38,9 @@ namespace KuroAka.Editor
 
             if (m_invalidFiles.Count > 0)
             {
-                EditorGUILayout.HelpBox($"{m_invalidFiles.Count}개의 파일에 CRLF가 포함되어 있습니다.", MessageType.Warning);
+                EditorGUILayout.HelpBox($"{m_invalidFiles.Count}개의 파일에 CRLF가 아닌 줄바꿈이 포함되어 있습니다.", MessageType.Warning);
 
-                if (GUILayout.Button("Fix All to LF", GUILayout.Height(25)))
+                if (GUILayout.Button("Fix All to CRLF", GUILayout.Height(25)))
                 {
                     FixFiles(m_invalidFiles);
                     ScanFiles();
@@ -48,7 +57,7 @@ namespace KuroAka.Editor
             }
             else
             {
-                EditorGUILayout.HelpBox("모든 파일이 LF로 설정되어 있습니다.", MessageType.Info);
+                EditorGUILayout.HelpBox("모든 파일이 CRLF로 설정되어 있습니다.", MessageType.Info);
             }
         }
 
@@ -109,7 +118,7 @@ namespace KuroAka.Editor
             foreach (string file in allFiles)
             {
                 string content = File.ReadAllText(file);
-                if (content.Contains("\r\n"))
+                if (HasNonCrLfLineEnding(content))
                 {
                     m_invalidFiles.Add(file);
                 }
@@ -121,10 +130,38 @@ namespace KuroAka.Editor
             foreach (string file in files)
             {
                 string content = File.ReadAllText(file);
-                string newContent = content.Replace("\r\n", "\n").Replace("\r", "\n");
-                File.WriteAllText(file, newContent, new UTF8Encoding(true));
+                string normalizedContent = content.Replace(k_crLf, k_lf).Replace(k_cr, k_lf);
+                string newContent = normalizedContent.Replace(k_lf, k_crLf);
+                File.WriteAllText(file, newContent, s_utf8EncodingWithBom);
             }
+
             AssetDatabase.Refresh();
+        }
+
+        private bool HasNonCrLfLineEnding(string content)
+        {
+            for (int i = 0; i < content.Length; i++)
+            {
+                char character = content[i];
+                if (character == '\r')
+                {
+                    bool hasNextCharacter = i + 1 < content.Length;
+                    if (!hasNextCharacter || content[i + 1] != '\n')
+                    {
+                        return true;
+                    }
+
+                    i++;
+                    continue;
+                }
+
+                if (character == '\n')
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

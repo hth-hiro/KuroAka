@@ -52,7 +52,7 @@ namespace KuroAka
                         out RaycastHit hit,
                         distance,
                         m_targetMask,
-                        QueryTriggerInteraction.Ignore))
+                        QueryTriggerInteraction.Collide))
                 {
                     if (TryApplyHit(hit.collider))
                     {

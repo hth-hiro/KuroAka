@@ -166,7 +166,8 @@ namespace KuroAka
                 return;
             }
 
-            Screen.SetResolution(graphics.ResolutionWidth, graphics.ResolutionHeight, graphics.FullscreenMode);
+            Vector2Int appliedResolution = GetAppliedResolution(graphics);
+            Screen.SetResolution(appliedResolution.x, appliedResolution.y, graphics.FullscreenMode);
             QualitySettings.SetQualityLevel(graphics.QualityLevel, true);
 
             if (graphics.VSyncEnabled)
@@ -326,10 +327,8 @@ namespace KuroAka
 
             action.Disable();
 
-            // RebindingOperation 설정 시작
             var rebind = action.PerformInteractiveRebinding(bindingIndex)
                 .WithCancelingThrough("<Keyboard>/escape")
-                // 마우스 이동(위치/델타)만 제외하여 휠과 일반 버튼 입력을 모두 허용합니다.
                 .WithControlsExcluding("<Mouse>/position")
                 .WithControlsExcluding("<Mouse>/delta")
                 .OnCancel(operation =>
@@ -349,7 +348,6 @@ namespace KuroAka
                     onCompleted?.Invoke();
                 });
 
-            // 휠 입력을 우선적으로 처리하려면 Magnitude 체크를 낮게 잡을 수 있습니다.
             rebind.WithMagnitudeHavingToBeGreaterThan(0.2f);
 
             m_rebindingOperation = rebind;
@@ -501,7 +499,27 @@ namespace KuroAka
             Play.CenterDotOpacity = Mathf.Clamp01(value);
         }
 
+        private Vector2Int GetAppliedResolution(GraphicsSettingsData graphics)
+        {
+            if (!UsesDisplayResolution(graphics.FullscreenMode))
+            {
+                return new Vector2Int(graphics.ResolutionWidth, graphics.ResolutionHeight);
+            }
 
+            Resolution currentResolution = Screen.currentResolution;
+            if (currentResolution.width > 0 && currentResolution.height > 0)
+            {
+                return new Vector2Int(currentResolution.width, currentResolution.height);
+            }
+
+            return new Vector2Int(graphics.ResolutionWidth, graphics.ResolutionHeight);
+        }
+
+        private bool UsesDisplayResolution(FullScreenMode fullscreenMode)
+        {
+            return fullscreenMode == FullScreenMode.FullScreenWindow
+                || fullscreenMode == FullScreenMode.MaximizedWindow;
+        }
 
         private void Initialize()
         {
@@ -667,7 +685,3 @@ namespace KuroAka
         }
     }
 }
-
-
-
-

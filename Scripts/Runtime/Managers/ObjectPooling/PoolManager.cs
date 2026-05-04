@@ -1,5 +1,6 @@
 ﻿using UnityEngine;
 using UnityEngine.Pool;
+using UnityEngine.SceneManagement;
 using System.Collections.Generic;
 
 namespace KuroAka
@@ -47,12 +48,23 @@ namespace KuroAka
 
 
         /// <summary>
-        /// 씬의 PoolLoader가 호출할 메서드
+        /// 씬 전환 시 non-global 풀은 현재 씬 소속으로 보고 정리합니다.
+        /// </summary>
+        private void OnEnable()
+        {
+            SceneManager.sceneUnloaded += HandleSceneUnloaded;
+        }
+
+        private void OnDisable()
+        {
+            SceneManager.sceneUnloaded -= HandleSceneUnloaded;
+        }
+
+        /// <summary>
+        /// 씬의 PoolLoader가 새 씬에서 사용할 풀 설정을 등록할 때 호출하는 메서드
         /// </summary>
         public void SetupScenePools(List<PoolData> newConfigs)
         {
-            ClearNonGlobalPools();
-
             if (newConfigs == null)
             {
                 return;
@@ -74,11 +86,17 @@ namespace KuroAka
             }
         }
 
+        private void HandleSceneUnloaded(Scene unloadedScene)
+        {
+            ClearNonGlobalPools();
+        }
+
         public GameObject Get(GameObject prefab, Vector3 pos, Quaternion rot)
         {
             var pool = GetOrCreatePool(prefab);
             var obj = pool.Get();
             obj.transform.SetPositionAndRotation(pos, rot);
+            NotifyPoolGet(obj);
             return obj;
         }
 
@@ -142,7 +160,7 @@ namespace KuroAka
             {
                 if (config != null && config.Prewarm)
                 {
-                    Prewarm(existingPool, config.DefaultCapacity);
+                    Prewarm(existingPool, config.DefaultCapacity, prefab);
                 }
 
                 if (config != null)
@@ -192,7 +210,6 @@ namespace KuroAka
 
                     obj.transform.SetParent(null, false);
                     obj.SetActive(true);
-                    NotifyPoolGet(obj);
                 },
                 actionOnRelease: (obj) =>
                 {
@@ -235,7 +252,7 @@ namespace KuroAka
 
                 if (config.Prewarm)
                 {
-                    Prewarm(pool, capacity);
+                    Prewarm(pool, capacity, prefab);
                 }
             }
 
@@ -245,7 +262,7 @@ namespace KuroAka
         /// <summary>
         /// 총량 기준 Prewarm. CountInactive가 아니라 CountAll 기준으로 맞춤.
         /// </summary>
-        private void Prewarm(ObjectPool<GameObject> pool, int targetTotalCount)
+        private void Prewarm(ObjectPool<GameObject> pool, int targetTotalCount, GameObject prefab)
         {
             if (pool == null)
             {
@@ -258,11 +275,20 @@ namespace KuroAka
                 return;
             }
 
+            Vector3 placePos = transform.position;
+            if (m_poolRoots.TryGetValue(prefab, out Transform poolRoot) && poolRoot != null)
+            {
+                placePos = poolRoot.position;
+            }
+
             var tempList = new List<GameObject>(needed);
 
             for (int i = 0; i < needed; i++)
             {
-                tempList.Add(pool.Get());
+                GameObject obj = pool.Get();
+                obj.transform.SetPositionAndRotation(placePos, Quaternion.identity);
+                NotifyPoolGet(obj);
+                tempList.Add(obj);
             }
 
             for (int i = 0; i < tempList.Count; i++)

@@ -1,3 +1,4 @@
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -18,6 +19,7 @@ namespace KuroAka
         [Header("Fire")]
         [SerializeField] private float m_fireCooldown = 0.15f;
         [SerializeField] private float m_damage = 30f;
+        [SerializeField] private float m_daggerHeadshotDamageMultiplier = 2f;
         [SerializeField] private float m_projectileSpeed = 22f;
         [SerializeField] private float m_stopAfterSecondsWhenMiss = 2.5f;
 
@@ -33,6 +35,7 @@ namespace KuroAka
 
         [Header("Melee")]
         [SerializeField] private float m_meleeDamage = 40f;
+        [SerializeField] private float m_meleeCastTime = 0.2f;
         [SerializeField] private float m_meleeCooldown = 0.35f;
         [SerializeField] private LayerMask m_meleeEnemyMask;
         [SerializeField] private LayerMask m_meleeObstructionMask;
@@ -55,8 +58,12 @@ namespace KuroAka
         private float m_nextFireTime;
         private float m_nextMeleeTime;
 
+        public event Action<int, int> OnAmmoChanged;
+
         public int TotalDaggers => m_totalDaggers;
         public int CurrentAmmo => m_stashed.Count;
+        public float Damage => m_damage;
+        public float AttackRate => 1f / Mathf.Max(0.001f, m_fireCooldown);
 
         private void Awake()
         {
@@ -101,10 +108,12 @@ namespace KuroAka
                 direction: forward.normalized,
                 speed: m_projectileSpeed,
                 damage: m_damage,
-                stopAfterSecondsWhenMiss: m_stopAfterSecondsWhenMiss
+                stopAfterSecondsWhenMiss: m_stopAfterSecondsWhenMiss,
+                headshotDamageMultiplier: m_daggerHeadshotDamageMultiplier
             );
 
             m_nextFireTime = Time.time + Mathf.Max(0.001f, m_fireCooldown);
+            NotifyAmmoChanged();
             return true;
         }
 
@@ -128,7 +137,7 @@ namespace KuroAka
                 m_meleeOverlapBuffer,
                 boxRotation,
                 m_meleeEnemyMask,
-                QueryTriggerInteraction.Ignore);
+                QueryTriggerInteraction.Collide);
 
             Vector3 rayOrigin = transform.position + boxRotation * m_meleeRayOriginLocal;
 
@@ -165,10 +174,12 @@ namespace KuroAka
                     continue;
                 }
 
-                damageable.TryApplyDamage(m_meleeDamage, gameObject);
+                damageable.TryApplyDamage(m_meleeDamage, gameObject, hitCollider);
             }
 
-            m_nextMeleeTime = Time.time + Mathf.Max(0.001f, m_meleeCooldown);
+            float meleeCastTime = Mathf.Max(0f, m_meleeCastTime);
+            float meleeCooldown = Mathf.Max(0.001f, m_meleeCooldown);
+            m_nextMeleeTime = Time.time + meleeCastTime + meleeCooldown;
             return true;
         }
 
@@ -193,7 +204,7 @@ namespace KuroAka
 
             for (int i = 0; i < m_active.Count; i++)
             {
-                var dagger = m_active[i];
+                ThrownDaggerProjectile dagger = m_active[i];
                 if (dagger == null)
                 {
                     continue;
@@ -227,6 +238,7 @@ namespace KuroAka
             if (!m_stashed.Contains(dagger))
             {
                 m_stashed.Push(dagger);
+                NotifyAmmoChanged();
             }
         }
 
@@ -283,6 +295,13 @@ namespace KuroAka
                     dagger.gameObject.SetActive(false);
                 }
             }
+
+            NotifyAmmoChanged();
+        }
+
+        private void NotifyAmmoChanged()
+        {
+            OnAmmoChanged?.Invoke(CurrentAmmo, TotalDaggers);
         }
 
         private void ComputeMeleeBoxPose(Camera aimCamera, out Vector3 center, out Quaternion rotation, out Vector3 halfExtents)
@@ -331,7 +350,7 @@ namespace KuroAka
                     m_meleeObstructionHits,
                     remaining,
                     m_meleeObstructionMask,
-                    QueryTriggerInteraction.Ignore);
+                    QueryTriggerInteraction.Collide);
 
                 if (hitCount <= 0)
                 {
@@ -402,4 +421,3 @@ namespace KuroAka
 #endif
     }
 }
-

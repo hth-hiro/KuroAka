@@ -1,12 +1,12 @@
-namespace KuroAka
+﻿namespace KuroAka
 {
     public class EnemyAttackState : IState<EnemyContext>
     {
         public void OnEnter(EnemyContext owner)
         {
             owner.Controller.OnStateEnter(EnemyStateId.Attack);
-            owner.Agent.isStopped = true;
-            owner.Agent.ResetPath();
+            EnemyNavMeshGuards.SetStopped(owner.Agent, true);
+            EnemyNavMeshGuards.ResetPath(owner.Agent);
         }
 
         public void OnUpdate(EnemyContext owner)
@@ -57,7 +57,7 @@ namespace KuroAka
 
         public void OnExit(EnemyContext owner)
         {
-            owner.Agent.isStopped = false;
+            EnemyNavMeshGuards.SetStopped(owner.Agent, false);
         }
 
         public bool CanTransitionTo(int nextStateId)

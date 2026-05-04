@@ -29,8 +29,6 @@ namespace KuroAka
         [SerializeField] private float m_deadReturnDelay = 1.25f;
         [SerializeField] private bool m_drawDebugGizmos;
         [SerializeField] private bool m_drawVisionCones = true;
-        [Tooltip("감지 구체와 함께 그릴 전방 시야 각도(도). 360이면 원만 표시.")]
-        [SerializeField] [Range(1f, 360f)] private float m_debugDetectConeAngle = 120f;
         [SerializeField] [Range(8, 64)] private int m_visionArcSegments = 24;
 
         private readonly Collider[] m_attackOverlapBuffer = new Collider[k_attackOverlapMax];
@@ -40,6 +38,8 @@ namespace KuroAka
 
         private float m_deadReturnAt;
         private float m_nextTargetRefreshTime;
+        private Transform m_stealthCacheOwner;
+        private PlayerStealthVisibility m_playerStealthVisibility;
 
         public EnemyConfig Config => m_config;
         public EnemyRuntimeState Runtime => m_runtime;
@@ -55,6 +55,15 @@ namespace KuroAka
             m_ctx = new EnemyContext(this, m_agent, m_animator, damageable, health, m_config, m_runtime);
             m_stateMachine = new StateMachine<EnemyContext>(m_ctx);
             RegisterStates();
+        }
+
+        private void Start()
+        {
+            if (m_stateMachine.CurrentId >= 0)
+            {
+                return;
+            }
+
             ResetForSpawn();
             m_stateMachine.Start(EnemyStateId.Idle);
         }
@@ -94,13 +103,40 @@ namespace KuroAka
         {
             Vector3 anchor = m_patrolAnchorOverride != null ? m_patrolAnchorOverride.position : transform.position;
             m_runtime.ResetForSpawn(anchor);
+            m_stealthCacheOwner = null;
+            m_playerStealthVisibility = null;
             m_runtime.LastAttackTime = Time.time - Mathf.Max(0.01f, m_config.AttackCooldown);
             m_deadReturnAt = 0f;
             m_agent.enabled = true;
-            m_agent.isStopped = false;
-            m_agent.speed = Mathf.Max(0.01f, m_config.MoveSpeed);
-            m_agent.stoppingDistance = Mathf.Max(0f, m_config.StoppingDistance);
+            float search = Mathf.Max(0.5f, m_config.NavMeshSnapSearchDistance);
+            bool placed = TryPlaceAgentOnNavMesh(search);
+            if (placed)
+            {
+                EnemyNavMeshGuards.SetStopped(m_agent, false);
+                m_agent.speed = Mathf.Max(0.01f, m_config.MoveSpeed);
+                m_agent.stoppingDistance = Mathf.Max(0f, m_config.StoppingDistance);
+            }
+            else
+            {
+                m_agent.enabled = false;
+                KuLogger.LogWarning($"[Enemy] NavMesh not found near '{name}' at {transform.position}. NavMeshAgent disabled.");
+            }
+
             ApplyAnimatorIdentityParameters();
+            SetEnemyHitZoneCollidersEnabled(true);
+        }
+
+        private bool TryPlaceAgentOnNavMesh(float searchRadius)
+        {
+            Vector3 origin = transform.position;
+            if (!NavMesh.SamplePosition(origin, out NavMeshHit hit, searchRadius, NavMesh.AllAreas))
+            {
+                return false;
+            }
+
+            transform.position = hit.position;
+            m_agent.Warp(hit.position);
+            return m_agent.isOnNavMesh;
         }
 
         public void RequestState(EnemyStateId nextState)
@@ -121,10 +157,11 @@ namespace KuroAka
 
             if (stateId == EnemyStateId.Dead)
             {
-                m_agent.isStopped = true;
-                m_agent.ResetPath();
+                EnemyNavMeshGuards.SetStopped(m_agent, true);
+                EnemyNavMeshGuards.ResetPath(m_agent);
                 m_runtime.IsDeadHandled = true;
                 m_deadReturnAt = Time.time + Mathf.Max(0.05f, m_deadReturnDelay);
+                SetEnemyHitZoneCollidersEnabled(false);
                 if (m_animator != null)
                 {
                     m_animator.SetTrigger(AnimParams.s_dead);
@@ -164,8 +201,25 @@ namespace KuroAka
                 return false;
             }
 
-            float distance = Vector3.Distance(transform.position, m_runtime.Target.position);
-            if (distance > Mathf.Max(0f, m_config.DetectRadius))
+            RefreshStealthCacheIfNeeded();
+
+            float detectRadius = Mathf.Max(0f, m_config.DetectRadius);
+            if (IsPlayerPassivelyStealthed())
+            {
+                detectRadius *= Mathf.Clamp01(m_config.StealthPassiveDetectMultiplier);
+                if (detectRadius <= 0.0001f)
+                {
+                    return false;
+                }
+            }
+
+            float distance = GetDetectDistanceToTarget(m_runtime.Target);
+            if (distance > detectRadius)
+            {
+                return false;
+            }
+
+            if (!IsTargetWithinDetectHorizonCone(m_runtime.Target))
             {
                 return false;
             }
@@ -318,6 +372,11 @@ namespace KuroAka
 
         public void SetAgentSpeed(float multiplier)
         {
+            if (!EnemyNavMeshGuards.CanControl(m_agent))
+            {
+                return;
+            }
+
             m_agent.speed = Mathf.Max(0.01f, m_config.MoveSpeed * Mathf.Max(0f, multiplier));
         }
 
@@ -452,7 +511,13 @@ namespace KuroAka
             float duration = Mathf.Max(0.05f, m_config.MeleeDashDuration);
             float dashSpeed = Mathf.Max(0.01f, m_config.MeleeDashDistance / duration);
             Vector3 delta = m_runtime.MoveDirection * dashSpeed * Time.deltaTime;
-            transform.position += delta;
+            Vector3 candidate = transform.position + delta;
+            if (NavMesh.SamplePosition(candidate, out NavMeshHit snapHit, 2f, NavMesh.AllAreas))
+            {
+                candidate.y = snapHit.position.y;
+            }
+
+            transform.position = candidate;
             if (m_agent.enabled && m_agent.isOnNavMesh)
             {
                 m_agent.Warp(transform.position);
@@ -528,6 +593,12 @@ namespace KuroAka
                 return;
             }
 
+            if (!EnemyNavMeshGuards.CanControl(m_agent))
+            {
+                m_animator.SetFloat(AnimParams.s_speed, 0f);
+                return;
+            }
+
             float maxSpeed = Mathf.Max(0.01f, m_config.MoveSpeed * Mathf.Max(1f, m_config.ChaseSpeedMultiplier));
             float normalizedSpeed = Mathf.Clamp01(m_agent.velocity.magnitude / maxSpeed);
             m_animator.SetFloat(AnimParams.s_speed, normalizedSpeed);
@@ -580,7 +651,8 @@ namespace KuroAka
 
             Transform spawnPoint = m_config.ProjectileSpawnPoint != null ? m_config.ProjectileSpawnPoint : transform;
             Vector3 spawnPosition = spawnPoint.position;
-            Vector3 toTarget = m_runtime.Target.position - spawnPosition;
+            Vector3 aimPosition = GetProjectileAimPosition();
+            Vector3 toTarget = aimPosition - spawnPosition;
             if (toTarget.sqrMagnitude <= 0.0001f)
             {
                 toTarget = transform.forward;
@@ -605,6 +677,23 @@ namespace KuroAka
             return true;
         }
 
+        private Vector3 GetProjectileAimPosition()
+        {
+            Transform target = m_runtime.Target;
+            if (target == null)
+            {
+                return transform.position + transform.forward;
+            }
+
+            PlayerController playerController = target.GetComponentInParent<PlayerController>();
+            if (playerController != null)
+            {
+                return playerController.ProjectileAimTarget.position;
+            }
+
+            return target.position;
+        }
+
         private bool HasLineOfSight(Transform target)
         {
             Vector3 origin = transform.position + Vector3.up * 1f;
@@ -623,6 +712,65 @@ namespace KuroAka
             return true;
         }
 
+        private void RefreshStealthCacheIfNeeded()
+        {
+            if (m_runtime.Target == m_stealthCacheOwner)
+            {
+                return;
+            }
+
+            m_stealthCacheOwner = m_runtime.Target;
+            m_playerStealthVisibility = m_runtime.Target != null ? m_runtime.Target.GetComponent<PlayerStealthVisibility>() : null;
+        }
+
+        private bool IsPlayerPassivelyStealthed()
+        {
+            return m_playerStealthVisibility != null && m_playerStealthVisibility.IsStealthed;
+        }
+
+        private bool IsTargetWithinDetectHorizonCone(Transform target)
+        {
+            float fullAngle = Mathf.Clamp(m_config.DetectHorizontalAngle, 1f, 360f);
+            if (fullAngle >= 359.5f)
+            {
+                return true;
+            }
+
+            Vector3 forwardFlat = transform.forward;
+            forwardFlat.y = 0f;
+            if (forwardFlat.sqrMagnitude <= 0.0001f)
+            {
+                forwardFlat = Vector3.forward;
+            }
+            else
+            {
+                forwardFlat.Normalize();
+            }
+
+            Vector3 toTargetFlat = target.position - transform.position;
+            toTargetFlat.y = 0f;
+            if (toTargetFlat.sqrMagnitude <= 0.0001f)
+            {
+                return true;
+            }
+
+            toTargetFlat.Normalize();
+            float halfAngle = fullAngle * 0.5f;
+            return Vector3.Angle(forwardFlat, toTargetFlat) <= halfAngle + 0.01f;
+        }
+
+        private float GetDetectDistanceToTarget(Transform target)
+        {
+            if (!m_config.UseHorizontalDistanceForDetect)
+            {
+                return Vector3.Distance(transform.position, target.position);
+            }
+
+            float dx = target.position.x - transform.position.x;
+            float dz = target.position.z - transform.position.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         private void TryRefreshAutoTarget()
         {
             if (m_targetOverride != null)
@@ -637,8 +785,19 @@ namespace KuroAka
             }
 
             m_nextTargetRefreshTime = Time.time + 0.25f;
-            GameObject playerObject = GameObject.FindGameObjectWithTag("Player");
-            m_runtime.Target = playerObject != null ? playerObject.transform : null;
+
+            Transform playerRoot = null;
+            if (PlayerController.Instance != null)
+            {
+                playerRoot = PlayerController.Instance.transform;
+            }
+            else
+            {
+                GameObject playerObject = GameObject.FindGameObjectWithTag("Player");
+                playerRoot = playerObject != null ? playerObject.transform : null;
+            }
+
+            m_runtime.Target = playerRoot;
         }
 
         private void HandleDamageApplied(Damageable.DamageAppliedInfo info)
@@ -648,11 +807,44 @@ namespace KuroAka
                 return;
             }
 
+            if (!IsPlayerAttacker(info.Attacker))
+            {
+                return;
+            }
+
             m_runtime.IsDamagedThisFrame = true;
             RotateRightOnDamage();
-            if (!m_stateMachine.IsIn(EnemyStateId.Dead))
+            if (m_stateMachine.IsIn(EnemyStateId.Dead))
+            {
+                return;
+            }
+
+            if (!m_stateMachine.IsIn(EnemyStateId.Chase))
             {
                 RequestState(EnemyStateId.Chase);
+            }
+        }
+
+        private static bool IsPlayerAttacker(GameObject attacker)
+        {
+            if (attacker == null)
+            {
+                return false;
+            }
+
+            return attacker.CompareTag("Player");
+        }
+
+        private void SetEnemyHitZoneCollidersEnabled(bool isEnabled)
+        {
+            EnemyHitZone[] zones = GetComponentsInChildren<EnemyHitZone>(true);
+            for (int i = 0; i < zones.Length; i++)
+            {
+                Collider zoneCollider = zones[i].GetComponent<Collider>();
+                if (zoneCollider != null)
+                {
+                    zoneCollider.enabled = isEnabled;
+                }
             }
         }
 
@@ -697,9 +889,10 @@ namespace KuroAka
                 }
 
                 float detectRadius = Mathf.Max(0f, m_config.DetectRadius);
-                if (m_debugDetectConeAngle < 359.5f && detectRadius > 0.001f)
+                float detectAngle = Mathf.Clamp(m_config.DetectHorizontalAngle, 1f, 360f);
+                if (detectAngle < 359.5f && detectRadius > 0.001f)
                 {
-                    DrawHorizontalVisionFan(visionOrigin, forwardFlat, detectRadius, m_debugDetectConeAngle, new Color(1f, 1f, 0f, 0.85f));
+                    DrawHorizontalVisionFan(visionOrigin, forwardFlat, detectRadius, detectAngle, new Color(1f, 1f, 0f, 0.85f));
                 }
 
                 float attackRadius = GetEffectiveAttackRange();

@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.AI;
 
 namespace KuroAka
@@ -22,8 +22,6 @@ namespace KuroAka
         public void OnPoolCreate()
         {
             m_health.ResetHealth();
-            m_controller.ResetForSpawn();
-            m_controller.ForceState(EnemyStateId.Idle);
         }
 
         public void OnPoolGet()
@@ -35,11 +33,8 @@ namespace KuroAka
 
         public void OnPoolRelease()
         {
-            if (m_agent != null)
-            {
-                m_agent.isStopped = true;
-                m_agent.ResetPath();
-            }
+            EnemyNavMeshGuards.SetStopped(m_agent, true);
+            EnemyNavMeshGuards.ResetPath(m_agent);
         }
     }
 }

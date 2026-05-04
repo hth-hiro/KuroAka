@@ -1,4 +1,4 @@
-namespace KuroAka
+﻿namespace KuroAka
 {
     public class EnemyDeadState : IState<EnemyContext>
     {

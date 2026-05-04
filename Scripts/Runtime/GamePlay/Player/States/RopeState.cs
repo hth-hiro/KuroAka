@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace KuroAka
@@ -13,6 +13,7 @@ namespace KuroAka
         public float MoveSpeedMultiplier;
         public float AimAssistRadius;
         public float AimPointSearchDepth;
+        public float PlatformAssistMinDistance = 2.5f;
         public float PlatformForwardDotMin;
         public float PlatformInset;
         public float PlatformLandingOffset;
@@ -30,6 +31,7 @@ namespace KuroAka
         public string PunchTrigger;
         public string PunchStateName;
         public float PunchHoldNormalizedTime;
+        public bool DebugPlatformSearch;
     }
 
     public class RopeState : IState<PlayerContext>
@@ -61,22 +63,26 @@ namespace KuroAka
         private float m_fireTravelDistance;
         private float m_totalFireDistance;
         private float m_totalTravelDistance;
-        private bool m_shouldRefundCooldown;
+        private bool m_shouldStartCooldown;
+        private bool m_hasAppliedCooldown;
         private bool m_hasValidTarget;
         private float m_stuckTime;
         private bool m_punchHoldApplied;
+        private readonly RaycastHit[] m_platformCastHits = new RaycastHit[24];
 
         public void OnEnter(PlayerContext ctx)
         {
             KuLogger.Log("[Player] Enter Rope");
             RopeConfig ropeConfig = ctx.Movement.RopeConfig;
             m_phase = RopePhase.AcquireTarget;
-            m_shouldRefundCooldown = false;
+            m_shouldStartCooldown = false;
+            m_hasAppliedCooldown = false;
             m_hasValidTarget = false;
             m_stuckTime = 0f;
             m_punchHoldApplied = false;
             ctx.RopeConsumesMovement = false;
             ctx.RopeLocksLocomotionTransitions = false;
+            ctx.Movement.EndRopeCast();
 
             if (Time.time < s_nextReadyTime)
             {
@@ -84,13 +90,11 @@ namespace KuroAka
                 return;
             }
 
-            s_nextReadyTime = Time.time + ropeConfig.Cooldown;
-
+            ctx.Movement.BeginRopeCast();
             Vector3 start = ctx.Movement.transform.position;
             if (!TryAcquireTarget(ctx, out m_targetType, out m_visualAnchor, out m_moveTarget))
             {
-                // No attach target: still play a short rope fire visual, then cancel/refund cooldown.
-                m_shouldRefundCooldown = true;
+                // No attach target: still play a short rope fire visual, then end without starting cooldown.
                 m_targetType = RopeTargetType.Wall;
                 Camera cam = ctx.AimCamera;
                 Vector3 aimDir = cam.transform.forward;
@@ -112,7 +116,6 @@ namespace KuroAka
             if (m_hasValidTarget
                 && (m_totalTravelDistance < ropeConfig.MinDistance || m_totalTravelDistance > ropeConfig.MaxDistance))
             {
-                m_shouldRefundCooldown = true;
                 m_hasValidTarget = false;
             }
 
@@ -155,12 +158,18 @@ namespace KuroAka
             SetRopeVisualActive(ctx, false);
             ctx.RopeConsumesMovement = false;
             ctx.RopeLocksLocomotionTransitions = false;
+            ctx.Movement.EndRopeCast();
             KuLogger.Log("[Player] Exit Rope");
         }
 
         public bool CanTransitionTo(int nextStateId)
         {
             return nextStateId == (int)TraversalStateId.None;
+        }
+
+        public static float GetRemainingCooldown()
+        {
+            return Mathf.Max(0f, s_nextReadyTime - Time.time);
         }
 
         private void UpdateFireVisual(PlayerContext ctx)
@@ -181,6 +190,7 @@ namespace KuroAka
                     return;
                 }
 
+                m_shouldStartCooldown = true;
                 ctx.RopeConsumesMovement = true;
                 m_phase = RopePhase.TravelToTarget;
             }
@@ -203,9 +213,12 @@ namespace KuroAka
 
             float speed = Mathf.Max(0.001f, ctx.Movement.MoveSpeed * ropeConfig.MoveSpeedMultiplier);
             Vector3 next = Vector3.MoveTowards(current, m_moveTarget, speed * Time.deltaTime);
+            float remainingBeforeMove = Vector3.Distance(current, m_moveTarget);
+            float intendedMoveDistance = Vector3.Distance(next, current);
             Vector3 before = ctx.Movement.transform.position;
-            ctx.Movement.MoveCharacter(next - current);
+            CollisionFlags moveFlags = ctx.Movement.MoveCharacter(next - current);
             float movedDistance = Vector3.Distance(before, ctx.Movement.transform.position);
+            bool movingUpward = (next.y - current.y) > 0.0001f || m_travelDirection.y > 0.05f;
 
             UpdateRopeVisual(ctx, GetHandPosition(ctx), m_visualAnchor);
             CharacterController cc = ctx.Movement.Controller;
@@ -214,11 +227,28 @@ namespace KuroAka
                 cc.radius * 0.35f + cc.skinWidth
             );
 
+            // If upward rope travel is blocked by a ceiling, finish immediately.
+            // This prevents the player from hanging in TravelToTarget with movement consumption still active.
+            if ((moveFlags & CollisionFlags.Above) != 0 && movingUpward)
+            {
+                ctx.RopeConsumesMovement = false;
+                ctx.RopeLocksLocomotionTransitions = false;
+                m_phase = RopePhase.Finish;
+                return;
+            }
+
             float remainingAfterMove = Vector3.Distance(ctx.Movement.transform.position, m_moveTarget);
             if (remainingAfterMove > arrivalThreshold)
             {
-                // If we are very close but cannot move any further due to collisions, finish gracefully.
-                if (remainingAfterMove <= arrivalThreshold * 1.8f && movedDistance <= 0.0015f)
+                bool hasBlockingCollision =
+                    (moveFlags & CollisionFlags.Sides) != 0 || (moveFlags & CollisionFlags.Above) != 0;
+                bool hasEnoughIntendedMove = intendedMoveDistance > 0.005f;
+                float progressRatio = hasEnoughIntendedMove ? movedDistance / intendedMoveDistance : 1f;
+                bool isBlockedWithoutProgress = hasBlockingCollision && progressRatio <= 0.1f;
+                bool madeNoMeaningfulProgress =
+                    Mathf.Abs(remainingBeforeMove - remainingAfterMove) <= 0.001f;
+
+                if (hasEnoughIntendedMove && (isBlockedWithoutProgress || madeNoMeaningfulProgress))
                 {
                     m_stuckTime += Time.deltaTime;
                     if (m_stuckTime < 0.12f)
@@ -236,8 +266,8 @@ namespace KuroAka
             if (m_targetType == RopeTargetType.Ceiling)
             {
                 ctx.RopeConsumesMovement = false;
-                ctx.RopeLocksLocomotionTransitions = true;
-                m_phase = RopePhase.CeilingDrop;
+                ctx.RopeLocksLocomotionTransitions = false;
+                m_phase = RopePhase.Finish;
                 return;
             }
 
@@ -255,11 +285,15 @@ namespace KuroAka
 
         private void Finish(PlayerContext ctx)
         {
-            if (m_shouldRefundCooldown)
+            if (m_shouldStartCooldown && !m_hasAppliedCooldown)
             {
-                s_nextReadyTime = Time.time;
+                s_nextReadyTime = Time.time + ctx.Movement.RopeConfig.Cooldown;
+                m_hasAppliedCooldown = true;
+                // After a successful rope use, require touching ground once before wall-climb can start again.
+                ctx.WallClimbLockedUntilGrounded = true;
             }
 
+            ctx.Movement.EndRopeCast();
             ctx.TransitionBroker.RequestTraversalExit();
         }
 
@@ -281,15 +315,23 @@ namespace KuroAka
                 | ropeConfig.GrappleWallMask
                 | ropeConfig.GrappleFloorMask
                 | ropeConfig.GrappleCeilingMask;
+            bool isDebugEnabled = ropeConfig.DebugPlatformSearch;
 
-            Vector3 aimPoint = ray.origin + ray.direction * Mathf.Min(ropeConfig.MaxDistance, ropeConfig.AimPointSearchDepth);
-            if (Physics.Raycast(ray, out RaycastHit aimHit, Mathf.Min(ropeConfig.MaxDistance, ropeConfig.AimPointSearchDepth), allGrappleMask, QueryTriggerInteraction.Ignore))
+            float platformSearchDistance = Mathf.Min(ropeConfig.MaxDistance, ropeConfig.AimPointSearchDepth);
+            if (TryFindPlatformCandidateAlongRay(
+                    ctx,
+                    ray,
+                    platformSearchDistance,
+                    ropeConfig.PlatformAssistMinDistance,
+                    allGrappleMask,
+                    out Collider platformCol,
+                    out Vector3 platformPoint))
             {
-                aimPoint = aimHit.point;
-            }
+                if (isDebugEnabled)
+                {
+                    KuLogger.Log($"[RopeDebug] AssistApplied:true target:{platformCol.name}");
+                }
 
-            if (TryFindPlatformCandidate(ctx, aimPoint, ray.direction, out Collider platformCol, out Vector3 platformPoint))
-            {
                 targetType = RopeTargetType.Platform;
                 visualAnchor = platformPoint;
                 Vector3 outward = platformCol.transform.forward.normalized;
@@ -302,6 +344,11 @@ namespace KuroAka
 
             if (!Physics.Raycast(ray, out RaycastHit hit, ropeConfig.MaxDistance, allGrappleMask, QueryTriggerInteraction.Ignore))
             {
+                if (isDebugEnabled)
+                {
+                    KuLogger.Log("[RopeDebug] AssistApplied:false directHit:none");
+                }
+
                 return false;
             }
 
@@ -311,6 +358,11 @@ namespace KuroAka
 
             if (LayerContains(ropeConfig.GrappleWallMask, layer))
             {
+                if (isDebugEnabled)
+                {
+                    KuLogger.Log("[RopeDebug] AssistApplied:false fallback:Wall");
+                }
+
                 targetType = RopeTargetType.Wall;
                 visualAnchor = hit.point;
                 moveTarget = hit.point + hit.normal * standOff;
@@ -319,6 +371,11 @@ namespace KuroAka
 
             if (LayerContains(ropeConfig.GrappleFloorMask, layer))
             {
+                if (isDebugEnabled)
+                {
+                    KuLogger.Log("[RopeDebug] AssistApplied:false fallback:Floor");
+                }
+
                 targetType = RopeTargetType.Floor;
                 visualAnchor = hit.point;
                 moveTarget = hit.point + Vector3.up * ropeConfig.FloorLandingOffset;
@@ -327,6 +384,11 @@ namespace KuroAka
 
             if (LayerContains(ropeConfig.GrappleCeilingMask, layer))
             {
+                if (isDebugEnabled)
+                {
+                    KuLogger.Log("[RopeDebug] AssistApplied:false fallback:Ceiling");
+                }
+
                 targetType = RopeTargetType.Ceiling;
                 visualAnchor = hit.point;
                 moveTarget = hit.point + hit.normal * standOff;
@@ -336,44 +398,112 @@ namespace KuroAka
             return false;
         }
 
-        private bool TryFindPlatformCandidate(
+        private bool TryFindPlatformCandidateAlongRay(
             PlayerContext ctx,
-            Vector3 aimPoint,
-            Vector3 aimVector,
+            Ray ray,
+            float searchDistance,
+            float minAssistDistance,
+            LayerMask allGrappleMask,
             out Collider bestCollider,
             out Vector3 bestPoint)
         {
             bestCollider = null;
             bestPoint = Vector3.zero;
+            bool isDebugEnabled = ctx.Movement.RopeConfig.DebugPlatformSearch;
 
-            Collider[] overlaps = Physics.OverlapSphere(
-                aimPoint,
-                ctx.Movement.RopeConfig.AimAssistRadius,
+            float bestDistance = float.PositiveInfinity;
+            int hitCount = Physics.SphereCastNonAlloc(
+                ray,
+                Mathf.Max(0.01f, ctx.Movement.RopeConfig.AimAssistRadius),
+                m_platformCastHits,
+                searchDistance,
                 ctx.Movement.RopeConfig.GrapplePlatformMask,
                 QueryTriggerInteraction.Ignore
             );
 
-            float bestDistance = float.PositiveInfinity;
-            for (int i = 0; i < overlaps.Length; i++)
+            Vector3 aimVector = ray.direction.normalized;
+            int nearRejectCount = 0;
+            int duplicateRejectCount = 0;
+            int facingRejectCount = 0;
+            int losRejectCount = 0;
+            for (int i = 0; i < hitCount; i++)
             {
-                Collider col = overlaps[i];
-                float dot = Vector3.Dot(col.transform.forward.normalized, aimVector.normalized);
-                // platform.forward is defined as outward, so valid aim should point opposite direction.
-                if (dot >= ctx.Movement.RopeConfig.PlatformForwardDotMin)
+                RaycastHit candidateHit = m_platformCastHits[i];
+                Collider col = candidateHit.collider;
+                if (col == null)
                 {
                     continue;
                 }
 
-                Vector3 point = col.ClosestPoint(aimPoint);
-                float d = Vector3.Distance(point, aimPoint);
+                if (candidateHit.distance < minAssistDistance)
+                {
+                    nearRejectCount++;
+                    continue;
+                }
+
+                // Deduplicate repeated triangle hits from the same collider.
+                bool isDuplicate = false;
+                for (int j = 0; j < i; j++)
+                {
+                    if (m_platformCastHits[j].collider == col)
+                    {
+                        isDuplicate = true;
+                        break;
+                    }
+                }
+
+                if (isDuplicate)
+                {
+                    duplicateRejectCount++;
+                    continue;
+                }
+
+                float dot = Vector3.Dot(col.transform.forward.normalized, aimVector);
+                // platform.forward is defined as outward, so valid aim should point opposite direction.
+                if (dot >= ctx.Movement.RopeConfig.PlatformForwardDotMin)
+                {
+                    facingRejectCount++;
+                    if (isDebugEnabled)
+                    {
+                        Debug.DrawLine(ray.origin, candidateHit.point, Color.yellow, 1.2f);
+                    }
+
+                    continue;
+                }
+
+                Vector3 rayPoint = ray.origin + aimVector * Mathf.Clamp(candidateHit.distance, 0f, searchDistance);
+                Vector3 point = col.ClosestPoint(rayPoint);
+                float d = candidateHit.distance;
                 if (d >= bestDistance)
                 {
+                    continue;
+                }
+
+                if (!HasLineOfSightToPlatformPoint(ctx, point, col, allGrappleMask))
+                {
+                    losRejectCount++;
+                    if (isDebugEnabled)
+                    {
+                        Debug.DrawLine(GetHandPosition(ctx), point, Color.red, 1.2f);
+                    }
+
                     continue;
                 }
 
                 bestDistance = d;
                 bestCollider = col;
                 bestPoint = point;
+                if (isDebugEnabled)
+                {
+                    Debug.DrawLine(GetHandPosition(ctx), point, Color.green, 1.2f);
+                }
+            }
+
+            if (isDebugEnabled)
+            {
+                KuLogger.Log(
+                    $"[RopeDebug] Platform search | hits:{hitCount} nearReject:{nearRejectCount} dupReject:{duplicateRejectCount} facingReject:{facingRejectCount} losReject:{losRejectCount} selected:{(bestCollider != null ? bestCollider.name : "none")}"
+                );
             }
 
             return bestCollider != null;
@@ -419,6 +549,50 @@ namespace KuroAka
             rope.localScale = new Vector3(t, dist * 0.5f, t);
         }
 
+        private bool HasLineOfSightToPlatformPoint(
+            PlayerContext ctx,
+            Vector3 targetPoint,
+            Collider targetCollider,
+            LayerMask allGrappleMask)
+        {
+            Vector3 start = GetHandPosition(ctx);
+            Vector3 dir = targetPoint - start;
+            float distance = dir.magnitude;
+            if (distance <= 0.001f)
+            {
+                return true;
+            }
+
+            // LOS for platform assist should only consider grapple surfaces.
+            // Non-grapple world colliders must not invalidate platform candidates.
+            if (!Physics.Raycast(
+                    start,
+                    dir / distance,
+                    out RaycastHit blockHit,
+                    distance,
+                    allGrappleMask,
+                    QueryTriggerInteraction.Ignore))
+            {
+                return true;
+            }
+
+            if (blockHit.collider == targetCollider)
+            {
+                return true;
+            }
+
+            // Allow tiny overlap/precision errors near the candidate point.
+            float overlapTolerance = Mathf.Max(0.03f, ctx.Movement.RopeConfig.AimAssistRadius * 0.08f);
+            if ((distance - blockHit.distance) <= overlapTolerance)
+            {
+                return true;
+            }
+
+            Vector3 targetClosest = targetCollider.ClosestPoint(blockHit.point);
+            float blockToTargetDistance = Vector3.Distance(blockHit.point, targetClosest);
+            return blockToTargetDistance <= overlapTolerance;
+        }
+
         private void TryApplyPunchHold(PlayerContext ctx)
         {
             if (m_punchHoldApplied)
@@ -458,6 +632,7 @@ namespace KuroAka
         {
             return (mask.value & (1 << layer)) != 0;
         }
+
     }
 
 }

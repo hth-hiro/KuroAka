@@ -1,4 +1,4 @@
-namespace KuroAka
+﻿namespace KuroAka
 {
     public enum EnemyType
     {

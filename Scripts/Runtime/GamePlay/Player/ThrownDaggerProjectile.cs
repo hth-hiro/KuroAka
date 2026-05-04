@@ -26,6 +26,8 @@ namespace KuroAka
         private Collider[] m_ownerColliders;
 
         private float m_damage;
+        private float m_headshotDamageMultiplier = 1f;
+        private float m_flightSpeed;
         private float m_stopAfterSecondsWhenMiss;
         private float m_spawnTime;
         private bool m_hasAppliedDamage;
@@ -90,12 +92,14 @@ namespace KuroAka
             Vector3 direction,
             float speed,
             float damage,
-            float stopAfterSecondsWhenMiss)
+            float stopAfterSecondsWhenMiss,
+            float headshotDamageMultiplier = 1f)
         {
             m_ownerCombat = ownerCombat;
             m_ownerObject = ownerObject;
             m_ownerColliders = ownerColliders;
             m_damage = damage;
+            m_headshotDamageMultiplier = Mathf.Max(1f, headshotDamageMultiplier);
             m_stopAfterSecondsWhenMiss = Mathf.Max(0.05f, stopAfterSecondsWhenMiss);
             m_spawnTime = Time.time;
             m_hasAppliedDamage = false;
@@ -112,15 +116,11 @@ namespace KuroAka
 
             transform.rotation = Quaternion.LookRotation(direction.normalized);
             m_lastFlightDirection = direction.normalized;
+            m_flightSpeed = Mathf.Max(0.001f, speed);
 
             SetVisible(true);
-            SetColliderEnabled(true, asTrigger: false);
-            SetPhysicsEnabled(true);
-
-            if (m_rigidbody != null)
-            {
-                m_rigidbody.linearVelocity = direction.normalized * Mathf.Max(0.001f, speed);
-            }
+            SetColliderEnabled(true, asTrigger: true);
+            SetPhysicsEnabled(false);
 
             IgnoreOwnerCollisions(true);
             m_lastPosition = transform.position;
@@ -149,9 +149,6 @@ namespace KuroAka
 
             transform.SetParent(null, true);
 
-            // Hybrid recall collision:
-            // - Environment: ignore by using trigger-only
-            // - Enemy: can be detected via trigger if desired later
             SetVisible(true);
             SetColliderEnabled(true, asTrigger: true);
             SetPhysicsEnabled(false);
@@ -177,36 +174,49 @@ namespace KuroAka
 
         private void FixedUpdate()
         {
-            if (m_state != DaggerState.Flying || m_hasResolvedImpact)
+            if (m_state == DaggerState.Flying && !m_hasResolvedImpact)
+            {
+                AdvanceFlying();
+            }
+            else
             {
                 m_lastPosition = transform.position;
-                return;
             }
+        }
 
-            Vector3 currentPosition = transform.position;
-            Vector3 move = currentPosition - m_lastPosition;
-            float distance = move.magnitude;
-            if (distance <= 0.001f)
+        private void AdvanceFlying()
+        {
+            Vector3 from = transform.position;
+            Vector3 dir = m_lastFlightDirection.sqrMagnitude > 0.0001f
+                ? m_lastFlightDirection.normalized
+                : transform.forward;
+            float step = m_flightSpeed * Time.fixedDeltaTime;
+            Vector3 candidate = from + dir * step;
+            Vector3 delta = candidate - from;
+            float distance = delta.magnitude;
+            if (distance <= 0.0001f)
             {
-                m_lastPosition = currentPosition;
+                m_lastPosition = from;
                 return;
             }
 
-            Vector3 direction = move / distance;
-            m_lastFlightDirection = direction;
-
+            Vector3 moveDir = delta / distance;
             if (Physics.Raycast(
-                    m_lastPosition,
-                    direction,
+                    from,
+                    moveDir,
                     out RaycastHit hit,
                     distance + Mathf.Max(0f, m_sweepExtraDistance),
                     m_sweepMask,
-                    QueryTriggerInteraction.Ignore))
+                    QueryTriggerInteraction.Collide))
             {
-                TryResolveImpact(hit.collider, hit.point, direction);
+                TryResolveImpact(hit.collider, hit.point, moveDir);
+            }
+            else
+            {
+                transform.position = candidate;
             }
 
-            m_lastPosition = currentPosition;
+            m_lastPosition = transform.position;
         }
 
         private void TickRecall()
@@ -245,25 +255,6 @@ namespace KuroAka
             }
 
             transform.position = nextPos;
-        }
-
-        private void OnCollisionEnter(Collision collision)
-        {
-            if (collision == null || collision.collider == null)
-            {
-                return;
-            }
-
-            if (collision.contactCount <= 0)
-            {
-                return;
-            }
-
-            ContactPoint contact = collision.GetContact(0);
-            Vector3 direction = m_lastFlightDirection.sqrMagnitude > 0.000001f
-                ? m_lastFlightDirection
-                : -contact.normal;
-            TryResolveImpact(collision.collider, contact.point, direction);
         }
 
         private void OnTriggerEnter(Collider other)
@@ -324,7 +315,15 @@ namespace KuroAka
             {
                 if (!m_hasAppliedDamage)
                 {
-                    damageable.TryApplyDamage(m_damage, m_ownerObject);
+                    GameObject damageableObject = damageable.gameObject;
+                    bool isHead = EnemyHitZone.IsHeadHitOnAncestorChain(hitCollider, damageableObject);
+                    float dealt = m_damage;
+                    if (isHead)
+                    {
+                        dealt *= m_headshotDamageMultiplier;
+                    }
+
+                    damageable.TryApplyDamage(dealt, m_ownerObject, hitCollider, isHead);
                     m_hasAppliedDamage = true;
                 }
 

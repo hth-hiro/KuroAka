@@ -8,13 +8,18 @@ namespace KuroAka
     public class ExecutionConfig
     {
         public float Cooldown;
-        public float DetectRadius;
+        public float DetectRadius = 1f;
+        public float AimLockRadius = 1f;
+        public float AimLockRadiusUi = 1.2f;
+        public Vector3 AimLockAnchorOffset = new Vector3(0f, 1f, 0f);
         public float Damage;
         public Vector3 BehindLocalOffset;
         public float MaxAimDistance;
         public float DashDistance;
         public float DashSpeedMultiplier;
         public LayerMask EnemyMask;
+        public bool RequireLineOfSight = true;
+        public LayerMask ObstacleMask = ~0;
     }
 
     public class ExecutionState : IState<PlayerContext>
@@ -28,33 +33,46 @@ namespace KuroAka
         private Phase m_phase;
         private float m_dashTravelled;
         private Vector3 m_dashDirection;
+        private bool m_hasStartedCast;
+        private bool m_shouldResetCooldown;
+        private bool m_shouldExitOnUpdate;
 
         public void OnEnter(PlayerContext ctx)
         {
             KuLogger.Log("[Player] Enter Execution");
             m_phase = Phase.None;
+            m_hasStartedCast = false;
+            m_shouldResetCooldown = false;
+            m_shouldExitOnUpdate = false;
             ctx.ExecutionConsumesMovement = false;
 
-            if (!ctx.Movement.TryBeginExecutionCooldown())
+            if (!ctx.Movement.TryBeginExecutionCast())
             {
-                ctx.TransitionBroker.RequestCombat(CombatStateId.None);
+                m_shouldExitOnUpdate = true;
                 return;
             }
 
+            m_hasStartedCast = true;
             ctx.DidSuccessfulAttackThisFrame = true;
             Camera cam = ctx.AimCamera;
             Ray aimRay = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
 
-            if (TryResolveTarget(ctx, aimRay, out Damageable target))
+            if (ExecutionTargetResolver.TryGetBestTarget(
+                    aimRay,
+                    ctx.Movement.ExecutionConfig,
+                    ExecutionLockMode.Execution,
+                    out Damageable target,
+                    out Collider hitCollider))
             {
                 PerformTeleportBehind(ctx, target.transform);
-                bool killed = target.TryApplyDamage(ctx.Movement.ExecutionConfig.Damage, ctx.Movement.gameObject);
+                bool killed = target.TryApplyDamage(ctx.Movement.ExecutionConfig.Damage, ctx.Movement.gameObject, hitCollider);
                 if (killed)
                 {
-                    ctx.Movement.ResetExecutionCooldown();
+                    m_shouldResetCooldown = true;
                 }
 
-                ctx.TransitionBroker.RequestCombat(CombatStateId.None);
+                ctx.TransitionBroker.ClearExecutionInputBuffer();
+                m_shouldExitOnUpdate = true;
                 return;
             }
 
@@ -71,6 +89,13 @@ namespace KuroAka
 
         public void OnUpdate(PlayerContext ctx)
         {
+            if (m_shouldExitOnUpdate)
+            {
+                m_shouldExitOnUpdate = false;
+                ctx.TransitionBroker.RequestCombat(CombatStateId.None);
+                return;
+            }
+
             if (m_phase != Phase.Dash)
             {
                 return;
@@ -93,75 +118,25 @@ namespace KuroAka
         public void OnExit(PlayerContext ctx)
         {
             ctx.ExecutionConsumesMovement = false;
+
+            if (m_hasStartedCast)
+            {
+                if (m_shouldResetCooldown)
+                {
+                    ctx.Movement.ResetExecutionCooldown();
+                }
+                else
+                {
+                    ctx.Movement.CompleteExecutionCastAndStartCooldown();
+                }
+            }
+
             KuLogger.Log("[Player] Exit Execution");
         }
 
         public bool CanTransitionTo(int nextStateId)
         {
             return true;
-        }
-
-        private static bool TryResolveTarget(PlayerContext ctx, Ray ray, out Damageable target)
-        {
-            target = null;
-            LayerMask enemyMask = ctx.Movement.ExecutionConfig.EnemyMask;
-            float maxDist = ctx.Movement.ExecutionConfig.MaxAimDistance;
-            float radius = ctx.Movement.ExecutionConfig.DetectRadius;
-
-            if (Physics.Raycast(ray, out RaycastHit rayHit, maxDist, enemyMask, QueryTriggerInteraction.Ignore))
-            {
-                Damageable fromRay = rayHit.collider.GetComponentInParent<Damageable>();
-                if (fromRay != null && fromRay.IsAlive)
-                {
-                    target = fromRay;
-                    return true;
-                }
-            }
-
-            Vector3 probePoint = ray.origin + ray.direction * maxDist;
-            if (Physics.Raycast(ray, out RaycastHit blockHit, maxDist, ~0, QueryTriggerInteraction.Ignore))
-            {
-                probePoint = blockHit.point;
-            }
-
-            Collider[] overlaps = Physics.OverlapSphere(probePoint, radius, enemyMask, QueryTriggerInteraction.Ignore);
-            float bestDistSq = float.PositiveInfinity;
-            Damageable best = null;
-
-            for (int i = 0; i < overlaps.Length; i++)
-            {
-                Damageable d = overlaps[i].GetComponentInParent<Damageable>();
-                if (d == null || !d.IsAlive)
-                {
-                    continue;
-                }
-
-                float distSq = DistancePointToRaySq(ray.origin, ray.direction, d.transform.position);
-                if (distSq >= bestDistSq)
-                {
-                    continue;
-                }
-
-                bestDistSq = distSq;
-                best = d;
-            }
-
-            target = best;
-            return best != null;
-        }
-
-        private static float DistancePointToRaySq(Vector3 rayOrigin, Vector3 rayDir, Vector3 point)
-        {
-            Vector3 dir = rayDir.normalized;
-            Vector3 toPoint = point - rayOrigin;
-            float t = Vector3.Dot(toPoint, dir);
-            if (t < 0f)
-            {
-                t = 0f;
-            }
-
-            Vector3 closest = rayOrigin + dir * t;
-            return (point - closest).sqrMagnitude;
         }
 
         private static void PerformTeleportBehind(PlayerContext ctx, Transform enemy)

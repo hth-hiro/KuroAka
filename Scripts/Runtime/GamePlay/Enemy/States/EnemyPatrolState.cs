@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace KuroAka
 {
@@ -8,7 +8,7 @@ namespace KuroAka
         {
             owner.Controller.OnStateEnter(EnemyStateId.Patrol);
             owner.Controller.SetAgentSpeed(owner.Config.PatrolSpeedMultiplier);
-            owner.Agent.isStopped = false;
+            EnemyNavMeshGuards.SetStopped(owner.Agent, false);
             TrySetNextPatrolPoint(owner);
         }
 
@@ -40,7 +40,7 @@ namespace KuroAka
 
         public void OnExit(EnemyContext owner)
         {
-            owner.Agent.ResetPath();
+            EnemyNavMeshGuards.ResetPath(owner.Agent);
         }
 
         public bool CanTransitionTo(int nextStateId)

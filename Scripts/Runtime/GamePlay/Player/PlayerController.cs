@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System;
+using UnityEngine;
 
 // Player controller:
 // - consumes input
@@ -12,6 +13,8 @@ namespace KuroAka
     [RequireComponent(typeof(FullscreenSmokeController))]
     public class PlayerController : MonoBehaviour, IPlayerTransitionBroker
     {
+        private static PlayerController s_instance;
+
         [SerializeField] private FPSPlayerMovement m_movement;
         [SerializeField] private FPSPlayerCombat m_combat;
         [SerializeField] private Animator m_animator;
@@ -20,6 +23,7 @@ namespace KuroAka
         [SerializeField] private UltimateGaugeController m_ultimateGauge;
         [SerializeField] private PlayerStealthVisibility m_stealthVisibility;
         [SerializeField] private FullscreenSmokeController m_fullscreenSmokeController;
+        [SerializeField] private Transform m_projectileAimTarget;
 
         private StateMachine<PlayerContext> m_locomotionSM;
         private StateMachine<PlayerContext> m_traversalSM;
@@ -40,6 +44,11 @@ namespace KuroAka
         private bool m_requestedTraversalExit;
         private bool m_requestedSpecialExit;
 
+        public static PlayerController Instance => s_instance;
+        public Transform ProjectileAimTarget => m_projectileAimTarget != null ? m_projectileAimTarget : transform;
+
+        public event Action OnDied;
+
         private static class AnimParams
         {
             public static readonly int s_state = Animator.StringToHash("State");
@@ -52,7 +61,8 @@ namespace KuroAka
         }
 
         private void Awake()
-        {            m_movement = GetComponent<FPSPlayerMovement>();
+        {
+            m_movement = GetComponent<FPSPlayerMovement>();
             m_combat = GetComponent<FPSPlayerCombat>();
             m_ultimateGauge = GetComponent<UltimateGaugeController>();
             m_stealthVisibility = GetComponent<PlayerStealthVisibility>();
@@ -77,11 +87,16 @@ namespace KuroAka
             m_traversalSM.Start(TraversalStateId.None);
             m_combatSM.Start(CombatStateId.None);
             m_specialSM.Start(SpecialStateId.None);
+
+            s_instance = this;
         }
 
-        private void Start()
+        private void OnDestroy()
         {
-            App.GameStateManager?.TrySetState(GameState.Gameplay, this);
+            if (s_instance == this)
+            {
+                s_instance = null;
+            }
         }
 
         private void Update()
@@ -129,6 +144,11 @@ namespace KuroAka
         // Called by outside systems when HP reaches 0.
         public void OnDead()
         {
+            if (m_isDead)
+            {
+                return;
+            }
+
             m_isDead = true;
             m_movement.SetUltimateMoveSpeedMultiplier(1f);
             m_ultimateGauge.SetUltimateActive(false);
@@ -137,6 +157,7 @@ namespace KuroAka
             KuLogger.Log("[Player] Dead");
             m_ctx.Animator.SetInteger(AnimParams.s_state, (int)AnimatorStateId.Dead);
             m_ctx.Animator.SetTrigger(AnimParams.s_dead);
+            OnDied?.Invoke();
             enabled = false;
         }
 
@@ -594,7 +615,7 @@ namespace KuroAka
                 return false;
             }
 
-            if (IsSpecialBlockingOtherStates() || IsTraversalActive)
+            if (IsSpecialBlockingOtherStates() || IsTraversalActive || ctx.ExecutionConsumesMovement)
             {
                 return false;
             }
@@ -633,6 +654,11 @@ namespace KuroAka
             m_requestedSpecialExit = true;
         }
 
+        public void ClearExecutionInputBuffer()
+        {
+            m_executionBufferUntil = 0f;
+        }
+
         public bool TryRequestWallClimbFromAir(PlayerContext ctx)
         {
             if (ctx.Movement.IsGrounded)
@@ -660,7 +686,7 @@ namespace KuroAka
                 return false;
             }
 
-            if (IsSpecialBlockingOtherStates() || IsTraversalActive)
+            if (IsSpecialBlockingOtherStates() || IsTraversalActive || ctx.ExecutionConsumesMovement)
             {
                 return false;
             }
@@ -693,6 +719,4 @@ namespace KuroAka
         }
     }
 }
-
-
 

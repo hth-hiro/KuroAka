@@ -1,16 +1,18 @@
-﻿using UnityEngine;
+﻿using System;
+using UnityEngine;
 using UnityEngine.Events;
 
-// 체력 수치·사망 처리. 외부 피해는 Damageable 을 통해 들어오는 것을 권장.
+// 체력 수치와 사망 처리를 담당. 외부 피해는 Damageable 을 통해 들어오는 것을 권장.
 namespace KuroAka
 {
     public class Health : MonoBehaviour
     {
         [SerializeField] private float m_maxHealth = 100f;
-        [SerializeField] private UnityEvent m_onDeath;
 
         private float m_currentHealth;
         private bool m_isAlive = true;
+
+        public event Action<float, float> OnHealthChanged;
 
         public bool IsAlive => m_isAlive;
         public float CurrentHealth => m_currentHealth;
@@ -19,6 +21,7 @@ namespace KuroAka
         private void Awake()
         {
             m_currentHealth = m_maxHealth;
+            NotifyHealthChanged();
         }
 
         // 피해를 적용한다. 이번 적용으로 사망했으면 true.
@@ -30,6 +33,7 @@ namespace KuroAka
             }
 
             m_currentHealth -= damage;
+            NotifyHealthChanged();
             if (m_currentHealth > 0f)
             {
                 return false;
@@ -37,7 +41,6 @@ namespace KuroAka
 
             m_currentHealth = 0f;
             m_isAlive = false;
-            m_onDeath?.Invoke();
             return true;
         }
 
@@ -49,12 +52,19 @@ namespace KuroAka
             }
 
             m_currentHealth = Mathf.Min(m_maxHealth, m_currentHealth + amount);
+            NotifyHealthChanged();
         }
 
         public void ResetHealth()
         {
             m_currentHealth = m_maxHealth;
             m_isAlive = true;
+            NotifyHealthChanged();
+        }
+
+        private void NotifyHealthChanged()
+        {
+            OnHealthChanged?.Invoke(m_currentHealth, m_maxHealth);
         }
     }
 }

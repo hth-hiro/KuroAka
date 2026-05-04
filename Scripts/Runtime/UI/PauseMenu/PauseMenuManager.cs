@@ -13,6 +13,14 @@ namespace KuroAka
         [SerializeField] private string m_mainMenuSceneName = "TestMain";
 
         private bool m_isOpen;
+        private MainSceneController m_mainSceneController;
+        private LobbySceneController m_lobbySceneController;
+        private StagePreviewManager m_stagePreviewManager;
+
+        private void Awake()
+        {
+            CacheConfirmPopup();
+        }
 
         private void OnEnable()
         {
@@ -26,6 +34,11 @@ namespace KuroAka
             GameStateManager.StateChanged -= OnGameStateChanged;
         }
 
+        private void Start()
+        {
+            CacheControllers();
+        }
+
         private void Update()
         {
             if (Keyboard.current == null)
@@ -37,6 +50,28 @@ namespace KuroAka
             {
                 HandleEscapeInput();
             }
+        }
+
+        private void CacheConfirmPopup()
+        {
+            if (m_confirmPopup != null)
+            {
+                return;
+            }
+
+            m_confirmPopup = Object.FindFirstObjectByType<ConfirmPopup>(FindObjectsInactive.Include);
+        }
+
+        private void CacheControllers()
+        {
+            if (m_mainSceneController == null)
+                m_mainSceneController = Object.FindFirstObjectByType<MainSceneController>();
+
+            if (m_lobbySceneController == null)
+                m_lobbySceneController = Object.FindFirstObjectByType<LobbySceneController>();
+
+            if (m_stagePreviewManager == null)
+                m_stagePreviewManager = Object.FindFirstObjectByType<StagePreviewManager>();
         }
 
         public void TogglePauseMenu()
@@ -247,11 +282,12 @@ namespace KuroAka
 
             return gameStateManager.IsState(GameState.MainMenu)
                 || gameStateManager.IsState(GameState.Lobby)
-                || gameStateManager.IsState(GameState.Gameplay);
+                || gameStateManager.IsGameplayLikeState(gameStateManager.CurrentState);
         }
 
         private void HandleEscapeInput()
         {
+            // 1. 최우선 순위: 팝업 닫기
             if (IsPopupOpen())
             {
                 m_confirmPopup.Hide();
@@ -259,39 +295,57 @@ namespace KuroAka
             }
 
             GameStateManager gameStateManager = App.GameStateManager;
-            if (gameStateManager == null) return;
+            if (gameStateManager == null || gameStateManager.IsInputLocked) return;
 
-            if (gameStateManager.IsInputLocked) return;
+            GameState currentState = gameStateManager.CurrentState;
 
-            if (gameStateManager.IsState(GameState.Interaction) || gameStateManager.IsState(GameState.StageSelect))
+            // 2. 특수 상태 UI 처리 (Credit, Interaction, StageSelect)
+            // 이 상태들은 '일시정지 메뉴'보다 우선되어야 하며, ESC 한 번에 해당 UI만 닫아야 합니다.
+
+            // 크레딧 화면 처리
+            if (currentState == GameState.Credit)
             {
+                if (m_mainSceneController != null) m_mainSceneController.CloseCreditPanel();
+                else gameStateManager.TrySetState(GameState.MainMenu);
                 return;
             }
 
-            if (!gameStateManager.IsState(GameState.MenuOverlay))
+            // 스테이지 선택 및 상호작용 처리 (로비 로직)
+            if (currentState == GameState.Interaction || currentState == GameState.StageSelect)
             {
-                if (!CanUseMenuOverlay(gameStateManager))
+                if (m_lobbySceneController != null)
                 {
+                    // LobbySceneController.HandleBackAction() 내부에서 
+                    // StagePreviewManager의 상세 로직(뒤로가기 결과 판단 등)을 처리하도록 일임합니다.
+                    m_lobbySceneController.HandleBackAction();
+                }
+                return;
+            }
+
+            // 3. 일시정지 메뉴(MenuOverlay) 처리
+            if (currentState == GameState.MenuOverlay)
+            {
+                if (IsMainPanelActive())
+                {
+                    gameStateManager.TryCloseMenuOverlay();
                     return;
                 }
 
+                if (m_settingsPanel != null && m_settingsPanel.gameObject.activeSelf)
+                {
+                    m_settingsPanel.OnClickBack();
+                    return;
+                }
+
+                ShowMainPanel();
+                return;
+            }
+
+            // 4. 마지막 순위: 아무것도 해당하지 않을 때 일시정지 메뉴 열기
+            if (CanUseMenuOverlay(gameStateManager))
+            {
                 gameStateManager.TryEnterMenuOverlay();
-                return;
             }
-
-            if (IsMainPanelActive())
-            {
-                gameStateManager.TryCloseMenuOverlay();
-                return;
-            }
-
-            if (m_settingsPanel != null && m_settingsPanel.gameObject.activeSelf)
-            {
-                m_settingsPanel.OnClickBack();
-                return;
-            }
-
-            ShowMainPanel();
         }
 
         private void OnGameStateChanged(GameState previousState, GameState newState)
@@ -339,11 +393,6 @@ namespace KuroAka
 
         private void ApplyMenuUi(bool isOpen)
         {
-            if (m_pauseMenuRoot != null)
-            {
-                m_pauseMenuRoot.SetActive(isOpen);
-            }
-
             if (!isOpen)
             {
                 if (m_mainPanel != null)
@@ -361,7 +410,17 @@ namespace KuroAka
                     m_characterInfoPanel.SetActive(false);
                 }
 
+                if (m_pauseMenuRoot != null)
+                {
+                    m_pauseMenuRoot.SetActive(false);
+                }
+
                 return;
+            }
+
+            if (m_pauseMenuRoot != null)
+            {
+                m_pauseMenuRoot.SetActive(true);
             }
 
             ShowMainPanel();

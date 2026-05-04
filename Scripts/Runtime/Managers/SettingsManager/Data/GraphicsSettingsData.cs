@@ -53,5 +53,4 @@ namespace KuroAka
             set { m_targetFrameRate = value < 0 ? -1 : value; }
         }
     }
-
 }
