@@ -9,6 +9,11 @@ namespace KuroAka
     [Serializable]
     public class PlaySettingsData
     {
+        private const float k_maxThickness = 20.0f;
+        private const float k_maxLength = 40.0f;
+        private const float k_maxGap = 100.0f;
+        private const float k_maxCenterDotSize = 20.0f;
+
         public enum CrosshairTypeOption
         {
             Dot,
@@ -16,16 +21,30 @@ namespace KuroAka
             Circle,
         }
 
+        public enum CenterDotShapeOption
+        {
+            Circle,
+            Heart,
+            Donut,
+            Square,
+        }
+
         [SerializeField] private float m_mouseSensitivity = 11.50f;
-        [SerializeField] private CrosshairTypeOption m_crosshairType = CrosshairTypeOption.Cross;
-        [SerializeField] private Color m_crosshairColor = Color.white;
-        [SerializeField] private float m_crosshairThickness = 4.0f;
-        [SerializeField] private float m_crosshairLength = 8.0f;
-        [SerializeField] private float m_crosshairOpacity = 1.0f;
-        [SerializeField] private float m_crosshairGap = 50.0f;
-        [SerializeField] private bool m_useCenterDot;
-        [SerializeField] private float m_centerDotSize = 4.0f;
-        [SerializeField] private float m_centerDotOpacity = 1.0f;
+        [SerializeField] private CrosshairTypeOption m_crosshairType;
+        [SerializeField] private Color m_crosshairColor;
+        [SerializeField] private float m_crosshairThickness;
+        [SerializeField] private float m_crosshairLength;
+        [SerializeField] private float m_crosshairOpacity;
+        [SerializeField] private float m_crosshairGap;
+        [SerializeField] private bool m_useCenterDot = true;
+        [SerializeField] private CenterDotShapeOption m_centerDotShape;
+        [SerializeField] private float m_centerDotSize;
+        [SerializeField] private float m_centerDotOpacity;
+
+        public PlaySettingsData()
+        {
+            CrosshairDefaults.ApplyTo(this);
+        }
 
         public float MouseSensitivity
         {
@@ -47,14 +66,14 @@ namespace KuroAka
 
         public float CrosshairThickness
         {
-            get { return Mathf.Max(0.0f, m_crosshairThickness); }
-            set { m_crosshairThickness = Mathf.Max(0.0f, value); }
+            get { return Mathf.Clamp(m_crosshairThickness, 0.0f, k_maxThickness); }
+            set { m_crosshairThickness = Mathf.Clamp(value, 0.0f, k_maxThickness); }
         }
 
         public float CrosshairLength
         {
-            get { return Mathf.Max(0.0f, m_crosshairLength); }
-            set { m_crosshairLength = Mathf.Max(0.0f, value); }
+            get { return Mathf.Clamp(m_crosshairLength, 0.0f, k_maxLength); }
+            set { m_crosshairLength = Mathf.Clamp(value, 0.0f, k_maxLength); }
         }
 
         public float CrosshairOpacity
@@ -65,8 +84,8 @@ namespace KuroAka
 
         public float CrosshairGap
         {
-            get { return Mathf.Max(0.0f, m_crosshairGap); }
-            set { m_crosshairGap = Mathf.Max(0.0f, value); }
+            get { return Mathf.Clamp(m_crosshairGap, 0.0f, k_maxGap); }
+            set { m_crosshairGap = Mathf.Clamp(value, 0.0f, k_maxGap); }
         }
 
         public bool UseCenterDot
@@ -75,10 +94,16 @@ namespace KuroAka
             set { m_useCenterDot = value; }
         }
 
+        public CenterDotShapeOption CenterDotShape
+        {
+            get { return m_centerDotShape; }
+            set { m_centerDotShape = value; }
+        }
+
         public float CenterDotSize
         {
-            get { return Mathf.Max(0.0f, m_centerDotSize); }
-            set { m_centerDotSize = Mathf.Max(0.0f, value); }
+            get { return Mathf.Clamp(m_centerDotSize, 0.0f, k_maxCenterDotSize); }
+            set { m_centerDotSize = Mathf.Clamp(value, 0.0f, k_maxCenterDotSize); }
         }
 
         public float CenterDotOpacity

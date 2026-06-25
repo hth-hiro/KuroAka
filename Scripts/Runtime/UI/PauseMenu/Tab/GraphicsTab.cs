@@ -488,6 +488,15 @@ namespace KuroAka
 
         private string GetDisplayResolutionLabel()
         {
+            if (App.SettingsManager != null)
+            {
+                Vector2Int nativeResolution = App.SettingsManager.GetPrimaryDisplayNativeResolution();
+                if (nativeResolution.x > 0 && nativeResolution.y > 0)
+                {
+                    return GetResolutionLabel(nativeResolution.x, nativeResolution.y);
+                }
+            }
+
             Resolution currentResolution = Screen.currentResolution;
             if (currentResolution.width > 0 && currentResolution.height > 0)
             {

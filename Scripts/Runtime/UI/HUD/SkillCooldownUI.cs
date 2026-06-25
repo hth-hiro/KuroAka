@@ -7,6 +7,7 @@ namespace KuroAka
     public class SkillCooldownUI : MonoBehaviour
     {
         private static readonly int s_fillAmount = Shader.PropertyToID("_FillAmount");
+        private const float k_fillAmountVisible = 1f;
 
         [Header("References")]
         [SerializeField] private Image m_background;
@@ -23,11 +24,14 @@ namespace KuroAka
         {
             if (m_cooldownFill == null || m_cooldownFill.material == null)
             {
+                SetOverlayVisible(false);
                 return;
             }
 
             m_runtimeMaterial = Instantiate(m_cooldownFill.material);
             m_cooldownFill.material = m_runtimeMaterial;
+            m_runtimeMaterial.SetFloat(s_fillAmount, k_fillAmountVisible);
+            SetOverlayVisible(false);
         }
 
         private void OnDestroy()
@@ -45,17 +49,14 @@ namespace KuroAka
         {
             if (m_runtimeMaterial != null)
             {
-                m_runtimeMaterial.SetFloat(s_fillAmount, 1f);
+                m_runtimeMaterial.SetFloat(s_fillAmount, k_fillAmountVisible);
             }
+
+            SetOverlayVisible(true);
 
             if (m_cooldownText != null)
             {
                 m_cooldownText.text = string.Empty;
-            }
-
-            if (m_background != null)
-            {
-                m_background.gameObject.SetActive(false);
             }
 
             SetReady(false);
@@ -65,10 +66,10 @@ namespace KuroAka
         {
             remain = Mathf.Max(0f, remain);
             bool isCoolingDown = remain > 0f;
-            float progress = 1f;
+            float progress = k_fillAmountVisible;
             if (max > 0f)
             {
-                progress = Mathf.Clamp01(1f - (remain / max));
+                progress = Mathf.Clamp01(remain / max);
             }
 
             if (m_runtimeMaterial != null)
@@ -76,14 +77,11 @@ namespace KuroAka
                 m_runtimeMaterial.SetFloat(s_fillAmount, progress);
             }
 
+            SetOverlayVisible(isCoolingDown);
+
             if (m_cooldownText != null && m_showText)
             {
                 m_cooldownText.text = isCoolingDown ? Mathf.CeilToInt(remain).ToString() : string.Empty;
-            }
-
-            if (m_background != null)
-            {
-                m_background.gameObject.SetActive(!isCoolingDown);
             }
 
             SetReady(!isCoolingDown);
@@ -101,23 +99,30 @@ namespace KuroAka
         {
             if (m_runtimeMaterial != null)
             {
-                m_runtimeMaterial.SetFloat(s_fillAmount, 1f);
+                m_runtimeMaterial.SetFloat(s_fillAmount, k_fillAmountVisible);
             }
+
+            SetOverlayVisible(false);
 
             if (m_cooldownText != null)
             {
                 m_cooldownText.text = string.Empty;
             }
 
-            if (m_background != null)
-            {
-                m_background.gameObject.SetActive(true);
-            }
-
             if (m_readyEffect != null)
             {
                 m_readyEffect.SetActive(false);
             }
+        }
+
+        private void SetOverlayVisible(bool isVisible)
+        {
+            if (m_cooldownFill == null)
+            {
+                return;
+            }
+
+            m_cooldownFill.gameObject.SetActive(isVisible);
         }
     }
 }

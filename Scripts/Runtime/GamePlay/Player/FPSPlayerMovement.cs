@@ -1,4 +1,5 @@
 ﻿using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace KuroAka
 {
@@ -17,7 +18,9 @@ namespace KuroAka
         }
 
         [Header("Movement")]
-        [SerializeField] private float m_moveSpeed = 5.0f;
+        [FormerlySerializedAs("m_moveSpeed")]
+        [SerializeField] private float m_forwardMoveSpeed = 5.0f;
+        [SerializeField] private float m_backwardMoveSpeed = 5.0f;
         [SerializeField] private float m_airInputControlMin = 0.3f;
         [SerializeField] private float m_airInputControlMax = 1f;
         [SerializeField] private float m_airRefExternalSpeedThreshold = 0.35f;
@@ -42,7 +45,7 @@ namespace KuroAka
             WallCheckDistance = 0.3f,
             WallMinFacingDot = 0.2f,
             ClimbUpSpeed = 4.5f,
-            ClimbDuration = 0.9f,
+            ClimbDurationSeconds = 0.9f,
             ClimbStickSpeed = 0.75f,
         };
 
@@ -68,10 +71,12 @@ namespace KuroAka
             PlatformForwardDotMin = 0f,
             PlatformInset = 0.45f,
             PlatformLandingOffset = 0.1f,
+            PlatformApproachHeightOffset = 0.4f,
             FloorLandingOffset = 0.08f,
             WallStandOffMargin = 0.08f,
             ArrivalEpsilon = 0.15f,
             SpaceReleaseCarryFactor = 0.65f,
+            TravelColliderScale = 0.75f,
             CylinderThickness = 0.06f,
             PunchTrigger = "Rope",
             PunchStateName = "Rope",
@@ -96,12 +101,11 @@ namespace KuroAka
             ObstacleMask = ~0,
         };
 
-        [Header("Smoke Ultimate Skill")]
-        [SerializeField] private SmokeUltimateConfig m_smokeUltimateConfig = new SmokeUltimateConfig
+        [Header("Dokkaebi Ultimate Skill")]
+        [SerializeField] private DokkaebiUltimateConfig m_dokkaebiUltimateConfig = new DokkaebiUltimateConfig
         {
             Duration = 10f,
-            RestealthDelay = 1f,
-            MoveSpeedMultiplier = 1.2f,
+            NonPlayerScale = 0.1f,
         };
 
         private CharacterController m_characterController;
@@ -124,21 +128,28 @@ namespace KuroAka
 
         private float m_executionNextReadyTime;
         private bool m_isRopeCasting;
+        private bool m_isRopeTravelColliderActive;
+        private float m_savedControllerRadius;
+        private float m_savedControllerHeight;
+        private Vector3 m_savedControllerCenter;
         private bool m_isExecutionCasting;
-        private float m_ultimateMoveSpeedMultiplier = 1f;
+        private bool m_hasExecutionCooldownResetWhileCasting;
+        private float m_charmMoveSpeedMultiplier = 1f;
+        private GameObject m_ownerRoot;
 
         public bool IsGrounded => m_isGrounded;
         public bool CanGroundJump => IsGrounded || (Time.time - m_lastTimeGrounded) <= m_jumpConfig.CoyoteTime;
         public float VerticalVelocity => m_velocity.y;
-        public bool IsClimbTimeOver => (Time.time - m_climbStartTime) >= m_climbConfig.ClimbDuration;
+        public bool IsClimbDurationReached =>
+            (Time.time - m_climbStartTime) >= Mathf.Max(0.05f, m_climbConfig.ClimbDurationSeconds);
         public bool HitCeilingThisFrame => m_hitCeilingThisFrame;
-        public float MoveSpeed => m_moveSpeed * m_ultimateMoveSpeedMultiplier;
+        public float MoveSpeed => m_forwardMoveSpeed * m_charmMoveSpeedMultiplier;
         public JumpConfig JumpConfig => m_jumpConfig;
         public ClimbConfig ClimbConfig => m_climbConfig;
         public VaultConfig VaultConfig => m_vaultConfig;
         public RopeConfig RopeConfig => m_ropeConfig;
         public ExecutionConfig ExecutionConfig => m_executionConfig;
-        public SmokeUltimateConfig SmokeUltimateConfig => m_smokeUltimateConfig;
+        public DokkaebiUltimateConfig DokkaebiUltimateConfig => m_dokkaebiUltimateConfig;
         public CharacterController Controller => m_characterController;
         public Vector3 Velocity => m_velocity;
 
@@ -152,6 +163,17 @@ namespace KuroAka
         private void Awake()
         {
             m_characterController = GetComponent<CharacterController>();
+            m_ownerRoot = transform.root.gameObject;
+        }
+
+        private void OnEnable()
+        {
+            Damageable.OnDamageApplied += HandleDamageApplied;
+        }
+
+        private void OnDisable()
+        {
+            Damageable.OnDamageApplied -= HandleDamageApplied;
         }
 
         public void BeginFrame()
@@ -180,8 +202,6 @@ namespace KuroAka
                     climbMove += -m_lastWallNormal * (m_climbConfig.ClimbStickSpeed * dt);
                 }
 
-                KuLogger.Log(climbMove);
-
                 CollisionFlags flags = m_characterController.Move(climbMove);
                 m_hitCeilingThisFrame = (flags & CollisionFlags.Above) != 0;
                 return;
@@ -207,7 +227,7 @@ namespace KuroAka
                 if (inputWorld.sqrMagnitude > 0.0001f)
                 {
                     inputWorld.Normalize();
-                    horizontal = inputWorld * (MoveSpeed * dt);
+                    horizontal = inputWorld * (GetDirectionalMoveSpeed() * dt);
 
                     if (!m_isGrounded)
                     {
@@ -260,7 +280,7 @@ namespace KuroAka
                 planarInput = Vector3.zero;
             }
 
-            m_airbornePlanarVelocitySnapshot = planarInput * MoveSpeed + m_externalPlanarVelocity;
+            m_airbornePlanarVelocitySnapshot = planarInput * GetDirectionalMoveSpeed() + m_externalPlanarVelocity;
 
             m_lastTimeJumped = Time.time;
             m_velocity.y = Mathf.Sqrt(2f * m_jumpConfig.JumpHeight * -m_gravity);
@@ -465,6 +485,12 @@ namespace KuroAka
             m_airbornePlanarVelocitySnapshot = m_externalPlanarVelocity;
         }
 
+        private float GetDirectionalMoveSpeed()
+        {
+            float baseSpeed = m_inputDirection.z < 0f ? m_backwardMoveSpeed : m_forwardMoveSpeed;
+            return baseSpeed * m_charmMoveSpeedMultiplier;
+        }
+
         private float GetAirInputControlMultiplier(Vector3 worldInputPlanarNormalized)
         {
             float threshold = Mathf.Max(0f, m_airRefExternalSpeedThreshold);
@@ -494,6 +520,7 @@ namespace KuroAka
                 return false;
             }
 
+            m_hasExecutionCooldownResetWhileCasting = false;
             m_isExecutionCasting = true;
             return true;
         }
@@ -508,21 +535,115 @@ namespace KuroAka
             m_isRopeCasting = false;
         }
 
+        public void BeginRopeTravelCollider()
+        {
+            if (m_isRopeTravelColliderActive)
+            {
+                return;
+            }
+
+            CharacterController cc = m_characterController;
+            m_savedControllerRadius = cc.radius;
+            m_savedControllerHeight = cc.height;
+            m_savedControllerCenter = cc.center;
+
+            float scale = Mathf.Clamp(m_ropeConfig.TravelColliderScale, 0.1f, 1f);
+            float newRadius = m_savedControllerRadius * scale;
+            float newHeight = m_savedControllerHeight * scale;
+            Vector3 newCenter = m_savedControllerCenter;
+            newCenter.y -= (m_savedControllerHeight - newHeight) * 0.5f;
+
+            cc.radius = newRadius;
+            cc.height = newHeight;
+            cc.center = newCenter;
+            m_isRopeTravelColliderActive = true;
+        }
+
+        public void EndRopeTravelCollider()
+        {
+            if (!m_isRopeTravelColliderActive)
+            {
+                return;
+            }
+
+            CharacterController cc = m_characterController;
+            cc.radius = m_savedControllerRadius;
+            cc.height = m_savedControllerHeight;
+            cc.center = m_savedControllerCenter;
+            m_isRopeTravelColliderActive = false;
+        }
+
         public void CompleteExecutionCastAndStartCooldown()
         {
+            if (m_hasExecutionCooldownResetWhileCasting)
+            {
+                m_hasExecutionCooldownResetWhileCasting = false;
+                m_executionNextReadyTime = Time.time;
+                m_isExecutionCasting = false;
+                return;
+            }
+
             m_executionNextReadyTime = Time.time + m_executionConfig.Cooldown;
             m_isExecutionCasting = false;
         }
 
         public void ResetExecutionCooldown()
         {
+            m_hasExecutionCooldownResetWhileCasting = false;
             m_executionNextReadyTime = Time.time;
             m_isExecutionCasting = false;
         }
 
-        public void SetUltimateMoveSpeedMultiplier(float multiplier)
+        public void SetCharmMoveSpeedMultiplier(float multiplier)
         {
-            m_ultimateMoveSpeedMultiplier = Mathf.Max(0f, multiplier);
+            m_charmMoveSpeedMultiplier = Mathf.Max(0f, multiplier);
+        }
+
+        private void HandleDamageApplied(Damageable.DamageAppliedInfo info)
+        {
+            if (!info.Killed)
+            {
+                return;
+            }
+
+            if (!IsOwnerRoot(info.Attacker) || !IsEnemyTarget(info.Target))
+            {
+                return;
+            }
+
+            ResetExecutionCooldownForKill();
+        }
+
+        private void ResetExecutionCooldownForKill()
+        {
+            if (m_isExecutionCasting)
+            {
+                m_hasExecutionCooldownResetWhileCasting = true;
+                m_executionNextReadyTime = Time.time;
+                return;
+            }
+
+            ResetExecutionCooldown();
+        }
+
+        private bool IsOwnerRoot(GameObject obj)
+        {
+            if (obj == null)
+            {
+                return false;
+            }
+
+            return obj.transform.root.gameObject == m_ownerRoot;
+        }
+
+        private static bool IsEnemyTarget(GameObject target)
+        {
+            if (target == null)
+            {
+                return false;
+            }
+
+            return target.GetComponentInParent<EnemyController>() != null;
         }
     }
 }

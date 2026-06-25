@@ -13,17 +13,15 @@ namespace KuroAka
             Recalling,
         }
 
-        [SerializeField] private Rigidbody m_rigidbody;
-        [SerializeField] private Collider m_collider;
         [SerializeField] private float m_stickSurfaceOffset = 0.015f;
         [SerializeField] private float m_sweepExtraDistance = 0.02f;
+        [SerializeField] private float m_sweepRadius = 0.05f;
         [SerializeField] private LayerMask m_sweepMask = ~0;
 
         private Renderer[] m_renderers;
 
         private FPSPlayerCombat m_ownerCombat;
         private GameObject m_ownerObject;
-        private Collider[] m_ownerColliders;
 
         private float m_damage;
         private float m_headshotDamageMultiplier = 1f;
@@ -32,10 +30,8 @@ namespace KuroAka
         private float m_spawnTime;
         private bool m_hasAppliedDamage;
 
-        private Transform m_recallTarget;
-        private float m_recallMinSpeed;
-        private float m_recallMaxSpeed;
-        private float m_recallMaxDuration;
+        private Transform m_recallArrivalPoint;
+        private float m_recallDuration;
         private float m_recallArrivalDistance;
         private float m_recallStartTime;
         private bool m_hasResolvedImpact;
@@ -43,8 +39,21 @@ namespace KuroAka
         private Vector3 m_lastFlightDirection;
 
         private DaggerState m_state;
+        private GameplayTimeHandle m_timeHandle;
+        private const GameplayTimeDomain k_timeDomain = GameplayTimeDomain.PlayerProjectile;
 
         public DaggerState State => m_state;
+
+        private void OnEnable()
+        {
+            m_timeHandle = GameplayTime.Subscribe(k_timeDomain);
+        }
+
+        private void OnDisable()
+        {
+            m_timeHandle?.Dispose();
+            m_timeHandle = null;
+        }
 
         public void Initialize(FPSPlayerCombat ownerCombat)
         {
@@ -53,24 +62,13 @@ namespace KuroAka
             {
                 m_renderers = GetComponentsInChildren<Renderer>(true);
             }
-
-            if (m_rigidbody == null)
-            {
-                TryGetComponent(out m_rigidbody);
-            }
-
-            if (m_collider == null)
-            {
-                TryGetComponent(out m_collider);
-            }
         }
 
         public void SetStashed(Transform stashParent)
         {
             m_state = DaggerState.Stashed;
             m_ownerObject = null;
-            m_ownerColliders = null;
-            m_recallTarget = null;
+            m_recallArrivalPoint = null;
             m_hasAppliedDamage = false;
             m_hasResolvedImpact = false;
 
@@ -80,14 +78,11 @@ namespace KuroAka
             }
 
             SetVisible(false);
-            SetColliderEnabled(false, asTrigger: true);
-            SetPhysicsEnabled(false);
         }
 
         public void Fire(
             FPSPlayerCombat ownerCombat,
             GameObject ownerObject,
-            Collider[] ownerColliders,
             Vector3 spawnPos,
             Vector3 direction,
             float speed,
@@ -97,11 +92,10 @@ namespace KuroAka
         {
             m_ownerCombat = ownerCombat;
             m_ownerObject = ownerObject;
-            m_ownerColliders = ownerColliders;
             m_damage = damage;
             m_headshotDamageMultiplier = Mathf.Max(1f, headshotDamageMultiplier);
             m_stopAfterSecondsWhenMiss = Mathf.Max(0.05f, stopAfterSecondsWhenMiss);
-            m_spawnTime = Time.time;
+            m_spawnTime = GetDomainTime();
             m_hasAppliedDamage = false;
             m_hasResolvedImpact = false;
 
@@ -119,18 +113,12 @@ namespace KuroAka
             m_flightSpeed = Mathf.Max(0.001f, speed);
 
             SetVisible(true);
-            SetColliderEnabled(true, asTrigger: true);
-            SetPhysicsEnabled(false);
-
-            IgnoreOwnerCollisions(true);
             m_lastPosition = transform.position;
         }
 
         public void BeginRecall(
-            Transform target,
-            float minSpeed,
-            float maxSpeed,
-            float maxDuration,
+            Transform arrivalPoint,
+            float duration,
             float arrivalDistance)
         {
             if (m_state == DaggerState.Stashed)
@@ -139,28 +127,22 @@ namespace KuroAka
             }
 
             m_state = DaggerState.Recalling;
-            m_recallTarget = target;
-            m_recallMinSpeed = Mathf.Max(0.001f, minSpeed);
-            m_recallMaxSpeed = Mathf.Max(m_recallMinSpeed, maxSpeed);
-            m_recallMaxDuration = Mathf.Max(0.05f, maxDuration);
+            m_recallArrivalPoint = arrivalPoint;
+            m_recallDuration = Mathf.Max(0.05f, duration);
             m_recallArrivalDistance = Mathf.Max(0.001f, arrivalDistance);
-            m_recallStartTime = Time.time;
+            m_recallStartTime = GetDomainTime();
             m_hasResolvedImpact = false;
 
             transform.SetParent(null, true);
 
             SetVisible(true);
-            SetColliderEnabled(true, asTrigger: true);
-            SetPhysicsEnabled(false);
-
-            IgnoreOwnerCollisions(true);
         }
 
         private void Update()
         {
             if (m_state == DaggerState.Flying)
             {
-                float t = Time.time - m_spawnTime;
+                float t = GetDomainTime() - m_spawnTime;
                 if (t >= m_stopAfterSecondsWhenMiss)
                 {
                     EnterHiddenStopped();
@@ -186,11 +168,11 @@ namespace KuroAka
 
         private void AdvanceFlying()
         {
-            Vector3 from = transform.position;
+            Vector3 from = m_lastPosition;
             Vector3 dir = m_lastFlightDirection.sqrMagnitude > 0.0001f
                 ? m_lastFlightDirection.normalized
                 : transform.forward;
-            float step = m_flightSpeed * Time.fixedDeltaTime;
+            float step = m_flightSpeed * GetDomainFixedDeltaTime();
             Vector3 candidate = from + dir * step;
             Vector3 delta = candidate - from;
             float distance = delta.magnitude;
@@ -201,8 +183,9 @@ namespace KuroAka
             }
 
             Vector3 moveDir = delta / distance;
-            if (Physics.Raycast(
+            if (Physics.SphereCast(
                     from,
+                    Mathf.Max(0f, m_sweepRadius),
                     moveDir,
                     out RaycastHit hit,
                     distance + Mathf.Max(0f, m_sweepExtraDistance),
@@ -221,27 +204,33 @@ namespace KuroAka
 
         private void TickRecall()
         {
-            if (m_recallTarget == null)
+            if (m_recallArrivalPoint == null)
             {
+                EnterStashed();
                 return;
             }
 
-            Vector3 targetPos = m_recallTarget.position;
+            float elapsed = GetDomainTime() - m_recallStartTime;
+            Vector3 targetPos = m_recallArrivalPoint.position;
+
+            if (elapsed >= m_recallDuration)
+            {
+                transform.position = targetPos;
+                EnterStashed();
+                return;
+            }
+
             Vector3 toTarget = targetPos - transform.position;
             float dist = toTarget.magnitude;
-
             if (dist <= m_recallArrivalDistance)
             {
                 EnterStashed();
                 return;
             }
 
-            float elapsed = Time.time - m_recallStartTime;
-            float remainingTime = Mathf.Max(0.02f, m_recallMaxDuration - elapsed);
-            float neededSpeed = dist / remainingTime;
-            float speed = Mathf.Clamp(neededSpeed, m_recallMinSpeed, m_recallMaxSpeed);
-
-            float step = speed * Time.deltaTime;
+            float remainingTime = Mathf.Max(0.0001f, m_recallDuration - elapsed);
+            float speed = dist / remainingTime;
+            float step = speed * GetDomainDeltaTime();
             if (step <= 0f)
             {
                 return;
@@ -255,35 +244,6 @@ namespace KuroAka
             }
 
             transform.position = nextPos;
-        }
-
-        private void OnTriggerEnter(Collider other)
-        {
-            if (other == null)
-            {
-                return;
-            }
-
-            if (m_state == DaggerState.Flying)
-            {
-                Vector3 hitPoint = other.ClosestPoint(transform.position);
-                Vector3 direction = m_lastFlightDirection;
-                if (direction.sqrMagnitude <= 0.000001f)
-                {
-                    direction = (transform.position - hitPoint);
-                }
-
-                if (direction.sqrMagnitude <= 0.000001f)
-                {
-                    direction = transform.forward;
-                }
-
-                TryResolveImpact(other, hitPoint, direction.normalized);
-            }
-            else if (m_state == DaggerState.Recalling)
-            {
-                // Reserved for future "recall attack" feature.
-            }
         }
 
         private bool TryResolveImpact(Collider hitCollider, Vector3 hitPoint, Vector3 hitDirection)
@@ -303,9 +263,25 @@ namespace KuroAka
                 return false;
             }
 
+            if (IsOtherProjectile(hitCollider))
+            {
+                return false;
+            }
+
             m_hasResolvedImpact = true;
             ResolveImpact(hitCollider, hitPoint, hitDirection);
             return true;
+        }
+
+        private static bool IsOtherProjectile(Collider hitCollider)
+        {
+            if (hitCollider.GetComponentInParent<EnemyProjectile>() != null)
+            {
+                return true;
+            }
+
+            ThrownDaggerProjectile otherDagger = hitCollider.GetComponentInParent<ThrownDaggerProjectile>();
+            return otherDagger != null;
         }
 
         private void ResolveImpact(Collider hitCollider, Vector3 hitPoint, Vector3 hitDirection)
@@ -345,8 +321,6 @@ namespace KuroAka
             transform.position = hitPoint - (safeDirection * offset);
 
             SetVisible(true);
-            SetColliderEnabled(false, asTrigger: true);
-            SetPhysicsEnabled(false);
         }
 
         private void EnterHiddenStopped()
@@ -354,8 +328,6 @@ namespace KuroAka
             m_state = DaggerState.HiddenStopped;
             transform.SetParent(null, true);
             SetVisible(false);
-            SetColliderEnabled(false, asTrigger: true);
-            SetPhysicsEnabled(false);
         }
 
         private void EnterStashed()
@@ -383,54 +355,26 @@ namespace KuroAka
             }
         }
 
-        private void SetPhysicsEnabled(bool enabled)
+        private float GetDomainDeltaTime()
         {
-            if (m_rigidbody == null)
-            {
-                return;
-            }
-
-            if (!enabled)
-            {
-                if (!m_rigidbody.isKinematic)
-                {
-                    m_rigidbody.linearVelocity = Vector3.zero;
-                    m_rigidbody.angularVelocity = Vector3.zero;
-                }
-            }
-
-            m_rigidbody.isKinematic = !enabled;
+            return m_timeHandle != null
+                ? m_timeHandle.DeltaTime
+                : GameplayTime.GetDeltaTime(k_timeDomain);
         }
 
-        private void SetColliderEnabled(bool enabled, bool asTrigger)
+        private float GetDomainFixedDeltaTime()
         {
-            if (m_collider == null)
-            {
-                return;
-            }
-
-            m_collider.enabled = enabled;
-            m_collider.isTrigger = asTrigger;
+            float scale = m_timeHandle != null
+                ? m_timeHandle.Scale
+                : GameplayTime.GetScale(k_timeDomain);
+            return Time.fixedDeltaTime * scale;
         }
 
-        private void IgnoreOwnerCollisions(bool ignore)
+        private float GetDomainTime()
         {
-            if (m_collider == null || m_ownerColliders == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < m_ownerColliders.Length; i++)
-            {
-                Collider ownerCol = m_ownerColliders[i];
-                if (ownerCol == null)
-                {
-                    continue;
-                }
-
-                Physics.IgnoreCollision(m_collider, ownerCol, ignore);
-            }
+            return m_timeHandle != null
+                ? m_timeHandle.Time
+                : GameplayTime.GetTime(k_timeDomain);
         }
     }
 }
-

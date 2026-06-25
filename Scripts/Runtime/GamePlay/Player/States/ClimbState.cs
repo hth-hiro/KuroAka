@@ -1,5 +1,6 @@
 ﻿using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace KuroAka
 {
@@ -10,7 +11,10 @@ namespace KuroAka
         public float WallCheckDistance;
         public float WallMinFacingDot;
         public float ClimbUpSpeed;
-        public float ClimbDuration;
+
+        [FormerlySerializedAs("ClimbMaxHeight")]
+        public float ClimbDurationSeconds;
+
         public float ClimbStickSpeed;
     }
 
@@ -33,22 +37,15 @@ namespace KuroAka
             bool lostWall = !ctx.Movement.IsNearClimbableWallUpperBody();
             bool releasedJump = !ctx.JumpHeld;
             bool releasedForward = !ctx.ForwardHeld;
-            bool timeOver = ctx.Movement.IsClimbTimeOver;
+            bool durationReached = ctx.Movement.IsClimbDurationReached;
 
             if (lostWall)
             {
-                if (ctx.Movement.TryGetVaultLandPoint(out _))
-                {
-                    ctx.TransitionBroker.RequestTraversal(TraversalStateId.Vault);
-                }
-                else
-                {
-                    ctx.TransitionBroker.RequestTraversalExit();
-                }
+                ctx.TransitionBroker.RequestTraversal(TraversalStateId.Vault);
                 return;
             }
 
-            if (releasedJump || releasedForward || timeOver)
+            if (releasedJump || releasedForward || durationReached)
             {
                 ctx.TransitionBroker.RequestTraversalExit();
                 return;

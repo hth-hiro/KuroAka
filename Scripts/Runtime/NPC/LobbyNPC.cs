@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace KuroAka
 {
-    public class LobbyNPC : MonoBehaviour, LobbySceneController.IInteractable
+    public class LobbyNPC : MonoBehaviour, LegacyLobbySceneController.IInteractable
     {
         [SerializeField] private GameObject m_interactionMenu; // 열어줄 UI 창
         [SerializeField] private Vector3 m_moveOffset = new Vector3(-2.0f, 0, 0); // 왼쪽으로 이동

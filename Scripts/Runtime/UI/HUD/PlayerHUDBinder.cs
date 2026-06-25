@@ -64,6 +64,7 @@ namespace KuroAka
             ResolvePlayerReferences();
             m_health.OnHealthChanged += HandleHealthChanged;
             m_combat.OnAmmoChanged += HandleAmmoChanged;
+            Damageable.OnDamageApplied += HandleDamageApplied;
             m_isBound = true;
         }
 
@@ -83,6 +84,7 @@ namespace KuroAka
 
             m_health.OnHealthChanged -= HandleHealthChanged;
             m_combat.OnAmmoChanged -= HandleAmmoChanged;
+            Damageable.OnDamageApplied -= HandleDamageApplied;
             m_isBound = false;
         }
 
@@ -131,6 +133,32 @@ namespace KuroAka
         private void HandleAmmoChanged(int currentAmmo, int maxAmmo)
         {
             m_hudManager.SetAmmo(currentAmmo, maxAmmo);
+        }
+
+        private void HandleDamageApplied(Damageable.DamageAppliedInfo damageAppliedInfo)
+        {
+            if (damageAppliedInfo.Attacker != m_playerController.gameObject)
+            {
+                if (damageAppliedInfo.Target != m_playerController.gameObject)
+                {
+                    return;
+                }
+
+                Transform attackerTransform = damageAppliedInfo.Attacker != null
+                    ? damageAppliedInfo.Attacker.transform
+                    : null;
+                Vector3 attackerPosition = attackerTransform != null
+                    ? attackerTransform.position
+                    : m_playerController.transform.position;
+                m_hudManager.PlayDamageIndicator(m_playerController.transform, attackerTransform, attackerPosition);
+                return;
+            }
+
+            m_hudManager.PlayCrosshairHitFeedback(damageAppliedInfo.IsHeadshot);
+            if (damageAppliedInfo.Killed)
+            {
+                m_hudManager.PlayKillConfirm();
+            }
         }
     }
 }

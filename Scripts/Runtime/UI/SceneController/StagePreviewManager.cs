@@ -23,27 +23,32 @@ namespace KuroAka
         [SerializeField] private TextMeshProUGUI m_stageTitleText;
         [SerializeField] private TextMeshProUGUI m_stageDescriptionText;
         [SerializeField] private Image m_stagePreviewImage;
+        [SerializeField] private LobbyRankSummaryView m_rankSummaryView;
+        [SerializeField] private LobbyBestMetricSummaryView m_bestMetricSummaryView;
 
         [Header("Navigation Buttons")]
         [SerializeField] private Button m_prevButton;
         [SerializeField] private Button m_nextButton;
 
         [Header("Stage Data")]
-        [SerializeField] private string[] m_stageTitles;
-        [SerializeField] private string[] m_stageDescriptions;
-        [SerializeField] private Sprite[] m_stagePreviewSprites;
-        [SerializeField] private string[] m_inGameSceneNames;
-        [SerializeField] private string m_loadingSceneName;
+        [SerializeField] private StageDatabase m_stageDatabase;
+        [SerializeField] private StageDefinition[] m_stageDefinitions;
 
-        private int m_selectedStageIndex = 0;
+        private int m_selectedStageIndex;
 
         public int SelectedStageIndex
         {
             get { return m_selectedStageIndex; }
         }
 
+        public GameObject StagePreviewRoot
+        {
+            get { return m_stagePreviewRoot; }
+        }
+
         public event Action OnBackRequested;
         public event Action<string> OnSelectedStageChanged;
+        public event Action<StageDefinition> OnStageStartRequested;
 
         private void OnEnable()
         {
@@ -57,6 +62,8 @@ namespace KuroAka
 
         private void Start()
         {
+            CacheRankSummaryView();
+            InitializeStageTransitionManager();
             BindButtons();
             ClosePreview();
 
@@ -84,6 +91,7 @@ namespace KuroAka
         {
             if (!IsValidStageIndex(stageIndex))
             {
+                KuLogger.LogWarning(string.Format("StagePreviewManager: Stage index {0} is not configured.", stageIndex));
                 return;
             }
 
@@ -94,20 +102,26 @@ namespace KuroAka
 
         public void OnClickStartStage()
         {
-            string selectedSceneName = GetSelectedSceneName();
-            if (string.IsNullOrWhiteSpace(selectedSceneName))
+            StageDefinition stageDefinition = GetSelectedStageDefinition();
+            if (stageDefinition == null)
             {
+                KuLogger.LogError("StagePreviewManager: No valid StageDefinition is configured.");
                 return;
             }
 
-            ClosePreview();
-
-            if (App.SceneLoader == null)
+            StageTransitionManager stageTransitionManager = App.StageTransitionManager;
+            if (stageTransitionManager != null && m_stageDatabase != null)
             {
+                stageTransitionManager.Initialize(m_stageDatabase);
+                if (!stageTransitionManager.RequestMove(GetStageId(stageDefinition)))
+                {
+                    KuLogger.LogWarning(string.Format("StagePreviewManager: Start request for stage '{0}' was rejected.", GetStageId(stageDefinition)));
+                }
+
                 return;
             }
 
-            App.SceneLoader.Load(selectedSceneName, m_loadingSceneName);
+            OnStageStartRequested?.Invoke(stageDefinition);
         }
 
         public StagePreviewBackResult HandleBackNavigation()
@@ -129,55 +143,46 @@ namespace KuroAka
 
         public void OnClickPrevStage()
         {
-            if (m_inGameSceneNames == null || m_inGameSceneNames.Length == 0)
+            if (!HasAnyConfiguredStage())
             {
+                KuLogger.LogWarning("StagePreviewManager: No stages are configured.");
                 return;
             }
 
-            if (m_selectedStageIndex < 0)
+            if (TrySelectPreviousConfiguredStage())
             {
-                m_selectedStageIndex = m_inGameSceneNames.Length - 1;
+                RefreshCurrentStageView();
             }
-            else
-            {
-                m_selectedStageIndex--;
-
-                if (m_selectedStageIndex < 0)
-                {
-                    m_selectedStageIndex = m_inGameSceneNames.Length - 1;
-                }
-            }
-
-            RefreshCurrentStageView();
         }
 
         public void OnClickNextStage()
         {
-            if (m_inGameSceneNames == null || m_inGameSceneNames.Length == 0)
+            if (!HasAnyConfiguredStage())
             {
+                KuLogger.LogWarning("StagePreviewManager: No stages are configured.");
                 return;
             }
 
-            if (m_selectedStageIndex < 0)
+            if (TrySelectNextConfiguredStage())
             {
-                m_selectedStageIndex = 0;
+                RefreshCurrentStageView();
             }
-            else
-            {
-                m_selectedStageIndex++;
-
-                if (m_selectedStageIndex >= m_inGameSceneNames.Length)
-                {
-                    m_selectedStageIndex = 0;
-                }
-            }
-
-            RefreshCurrentStageView();
         }
 
         public string GetSelectedStageId()
         {
-            return GetSelectedSceneName();
+            StageDefinition stageDefinition = GetSelectedStageDefinition();
+            if (stageDefinition == null)
+            {
+                return string.Empty;
+            }
+
+            return GetStageId(stageDefinition);
+        }
+
+        public StageDefinition GetSelectedStageDefinition()
+        {
+            return GetStageDefinition(m_selectedStageIndex);
         }
 
         private void BindButtons()
@@ -243,35 +248,43 @@ namespace KuroAka
 
         private void NotifySelectedStageChanged()
         {
-            OnSelectedStageChanged?.Invoke(GetSelectedStageId());
+            string selectedStageId = GetSelectedStageId();
+            RefreshRankSummaryView(selectedStageId);
+            OnSelectedStageChanged?.Invoke(selectedStageId);
         }
 
         private void ResetSelectedStage()
         {
-            m_selectedStageIndex = 0;
+            NormalizeSelectedStageIndex();
         }
 
         private void RefreshCurrentStageView()
         {
+            NormalizeSelectedStageIndex();
+
+            StageDefinition stageDefinition = GetSelectedStageDefinition();
+            bool isConfigured = stageDefinition != null;
+
             if (m_stageTitleText != null)
             {
-                m_stageTitleText.text = GetStageTitle(m_selectedStageIndex);
+                m_stageTitleText.text = isConfigured ? stageDefinition.Title : string.Empty;
             }
 
             if (m_stageDescriptionText != null)
             {
-                m_stageDescriptionText.text = GetStageDescription(m_selectedStageIndex);
+                m_stageDescriptionText.text = isConfigured ? stageDefinition.Description : string.Empty;
             }
 
             if (m_stagePreviewImage != null)
             {
-                m_stagePreviewImage.sprite = GetStagePreviewSprite(m_selectedStageIndex);
-                m_stagePreviewImage.enabled = m_stagePreviewImage.sprite != null;
+                Sprite previewSprite = isConfigured ? stageDefinition.PreviewSprite : null;
+                m_stagePreviewImage.sprite = previewSprite;
+                m_stagePreviewImage.enabled = previewSprite != null;
             }
 
             if (m_startButton != null)
             {
-                m_startButton.interactable = IsValidStageIndex(m_selectedStageIndex);
+                m_startButton.interactable = isConfigured && CanStartStage(stageDefinition);
             }
 
             NotifySelectedStageChanged();
@@ -316,59 +329,209 @@ namespace KuroAka
             }
         }
 
-        private string GetStageTitle(int stageIndex)
+        private void NormalizeSelectedStageIndex()
         {
-            if (m_stageTitles == null || stageIndex < 0 || stageIndex >= m_stageTitles.Length)
+            if (IsValidStageIndex(m_selectedStageIndex))
             {
-                return string.Empty;
+                return;
             }
 
-            return m_stageTitles[stageIndex];
+            int firstConfiguredStageIndex = FindFirstConfiguredStageIndex();
+            if (firstConfiguredStageIndex >= 0)
+            {
+                m_selectedStageIndex = firstConfiguredStageIndex;
+                return;
+            }
+
+            m_selectedStageIndex = 0;
         }
 
-        private string GetStageDescription(int stageIndex)
+        private bool TrySelectPreviousConfiguredStage()
         {
-            if (m_stageDescriptions == null || stageIndex < 0 || stageIndex >= m_stageDescriptions.Length)
+            int stageCount = GetButtonNavigationCount();
+            if (stageCount <= 0)
             {
-                return string.Empty;
+                return false;
             }
 
-            return m_stageDescriptions[stageIndex];
+            NormalizeSelectedStageIndex();
+
+            for (int step = 1; step <= stageCount; step++)
+            {
+                int candidateIndex = m_selectedStageIndex - step;
+                if (candidateIndex < 0)
+                {
+                    candidateIndex += stageCount;
+                }
+
+                if (!IsValidStageIndex(candidateIndex))
+                {
+                    continue;
+                }
+
+                m_selectedStageIndex = candidateIndex;
+                return true;
+            }
+
+            return false;
         }
 
-        private Sprite GetStagePreviewSprite(int stageIndex)
+        private bool TrySelectNextConfiguredStage()
         {
-            if (m_stagePreviewSprites == null || stageIndex < 0 || stageIndex >= m_stagePreviewSprites.Length)
+            int stageCount = GetButtonNavigationCount();
+            if (stageCount <= 0)
             {
-                return null;
+                return false;
             }
 
-            return m_stagePreviewSprites[stageIndex];
+            NormalizeSelectedStageIndex();
+
+            for (int step = 1; step <= stageCount; step++)
+            {
+                int candidateIndex = (m_selectedStageIndex + step) % stageCount;
+                if (!IsValidStageIndex(candidateIndex))
+                {
+                    continue;
+                }
+
+                m_selectedStageIndex = candidateIndex;
+                return true;
+            }
+
+            return false;
         }
 
-        private string GetSelectedSceneName()
+        private bool HasAnyConfiguredStage()
         {
-            if (!IsValidStageIndex(m_selectedStageIndex))
+            return FindFirstConfiguredStageIndex() >= 0;
+        }
+
+        private int FindFirstConfiguredStageIndex()
+        {
+            int stageCount = GetButtonNavigationCount();
+            for (int i = 0; i < stageCount; i++)
             {
-                return string.Empty;
+                if (IsValidStageIndex(i))
+                {
+                    return i;
+                }
             }
 
-            return m_inGameSceneNames[m_selectedStageIndex];
+            return -1;
+        }
+
+        private int GetButtonNavigationCount()
+        {
+            if (m_stageButtons != null && m_stageButtons.Length > 0)
+            {
+                return m_stageButtons.Length;
+            }
+
+            return GetStageCount();
         }
 
         private bool IsValidStageIndex(int stageIndex)
         {
-            if (m_inGameSceneNames == null)
+            return GetStageDefinition(stageIndex) != null;
+        }
+
+        private int GetStageCount()
+        {
+            if (m_stageDatabase != null && m_stageDatabase.StageDefinitions != null)
+            {
+                return m_stageDatabase.StageCount;
+            }
+
+            if (m_stageDefinitions == null)
+            {
+                return 0;
+            }
+
+            return m_stageDefinitions.Length;
+        }
+
+        private StageDefinition GetStageDefinition(int stageIndex)
+        {
+            StageDefinition stageDefinition = null;
+            if (m_stageDatabase != null)
+            {
+                stageDefinition = m_stageDatabase.GetStageDefinition(stageIndex);
+            }
+            else if (m_stageDefinitions != null && stageIndex >= 0 && stageIndex < m_stageDefinitions.Length)
+            {
+                stageDefinition = m_stageDefinitions[stageIndex];
+            }
+
+            if (stageDefinition == null)
+            {
+                return null;
+            }
+
+            if (!stageDefinition.HasValidSceneSequence())
+            {
+                return null;
+            }
+
+            return stageDefinition;
+        }
+
+        private string GetStageId(StageDefinition stageDefinition)
+        {
+            if (stageDefinition == null)
+            {
+                return string.Empty;
+            }
+
+            return stageDefinition.GetResolvedStageId();
+        }
+
+        private void InitializeStageTransitionManager()
+        {
+            if (m_stageDatabase == null || App.StageTransitionManager == null)
+            {
+                return;
+            }
+
+            App.StageTransitionManager.Initialize(m_stageDatabase);
+        }
+
+        private bool CanStartStage(StageDefinition stageDefinition)
+        {
+            if (stageDefinition == null)
             {
                 return false;
             }
 
-            if (stageIndex < 0 || stageIndex >= m_inGameSceneNames.Length)
+            StageTransitionManager stageTransitionManager = App.StageTransitionManager;
+            if (stageTransitionManager == null || m_stageDatabase == null)
             {
-                return false;
+                return true;
             }
 
-            return !string.IsNullOrWhiteSpace(m_inGameSceneNames[stageIndex]);
+            return stageTransitionManager.CanMoveTo(GetStageId(stageDefinition));
+        }
+
+        private void CacheRankSummaryView()
+        {
+            if (m_rankSummaryView != null)
+            {
+                return;
+            }
+
+            m_rankSummaryView = UnityEngine.Object.FindFirstObjectByType<LobbyRankSummaryView>(FindObjectsInactive.Include);
+        }
+
+        private void RefreshRankSummaryView(string stageId)
+        {
+            if (m_rankSummaryView != null)
+            {
+                m_rankSummaryView.SetStageId(stageId);
+            }
+
+            if (m_bestMetricSummaryView != null)
+            {
+                m_bestMetricSummaryView.SetStageId(stageId);
+            }
         }
     }
 }

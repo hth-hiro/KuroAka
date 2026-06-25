@@ -21,6 +21,7 @@ namespace KuroAka
         public float Gap;
         public float Spread;
         public bool UseCenterDot;
+        public PlaySettingsData.CenterDotShapeOption CenterDotShape;
         public float CenterDotSize;
         public float CenterDotOpacity;
 
@@ -28,22 +29,7 @@ namespace KuroAka
         {
             get
             {
-                CrosshairViewData viewData = new CrosshairViewData
-                {
-                    IsVisible = true,
-                    Type = CrosshairType.Cross,
-                    Color = Color.white,
-                    Thickness = 4.0f,
-                    Length = 8.0f,
-                    Opacity = 1.0f,
-                    Gap = 50.0f,
-                    Spread = 0.0f,
-                    UseCenterDot = false,
-                    CenterDotSize = 4.0f,
-                    CenterDotOpacity = 1.0f,
-                };
-
-                return viewData;
+                return CrosshairDefaults.CreateViewData();
             }
         }
 
@@ -63,7 +49,8 @@ namespace KuroAka
             viewData.Opacity = playSettingsData.CrosshairOpacity;
             viewData.Gap = playSettingsData.CrosshairGap;
             viewData.Spread = 0.0f;
-            viewData.UseCenterDot = playSettingsData.UseCenterDot;
+            viewData.UseCenterDot = true;
+            viewData.CenterDotShape = playSettingsData.CenterDotShape;
             viewData.CenterDotSize = playSettingsData.CenterDotSize;
             viewData.CenterDotOpacity = playSettingsData.CenterDotOpacity;
             return viewData;

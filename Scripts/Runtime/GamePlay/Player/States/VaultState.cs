@@ -19,6 +19,7 @@ namespace KuroAka
         public void OnEnter(PlayerContext ctx)
         {
             KuLogger.Log("[Player] Enter Vault");
+            BossPlayerMobilitySignals.NotifyGroundMobility();
 
             ctx.Movement.EndClimb();
 

@@ -1,9 +1,12 @@
 ﻿using UnityEngine;
+using UnityEngine.UI;
 
 namespace KuroAka
 {
     public class GameplayTab : MonoBehaviour
     {
+        private const float k_settingItemVerticalSpacing = 70.0f;
+
         [Header("Numeric Items")]
         [SerializeField] private NumericSettingItemUI m_sensitivityItem;
         [SerializeField] private NumericSettingItemUI m_crosshairThicknessItem;
@@ -19,13 +22,16 @@ namespace KuroAka
         [SerializeField] private OptionSettingItemUI m_useCenterDotItem;
         [SerializeField] private string m_crosshairTypeLabel = "Crosshair Type";
         [SerializeField] private string m_crosshairColorLabel = "Crosshair Color";
-        [SerializeField] private string m_useCenterDotLabel = "Center Dot";
+        [SerializeField] private string m_useCenterDotLabel = "Center Dot Shape";
         [SerializeField] private string[] m_crosshairTypeLabels;
         [SerializeField] private string[] m_crosshairColorLabels;
         [SerializeField] private string[] m_useCenterDotLabels;
         [SerializeField] private Color[] m_crosshairColorOptions;
 
+        private RectTransform m_crosshairGroupTransform;
+        private Vector2 m_crosshairGroupAnchoredPosition;
         private bool m_isInitialized;
+        private bool m_hasCreatedUseCenterDotItem;
 
         private void OnEnable()
         {
@@ -36,11 +42,15 @@ namespace KuroAka
 
             if (!m_isInitialized)
             {
+                CacheCrosshairGroupPosition();
+                EnsureUseCenterDotSettingItem();
                 BindSettingItems();
                 m_isInitialized = true;
             }
 
+            RestoreCrosshairGroupPosition();
             RefreshUIFromSettings();
+            ApplyPlayPreview();
         }
 
         public void RefreshUIFromSettings()
@@ -99,7 +109,7 @@ namespace KuroAka
 
             if (m_useCenterDotItem != null)
             {
-                m_useCenterDotItem.SetSelectedIndex(play.UseCenterDot ? 1 : 0);
+                m_useCenterDotItem.SetSelectedIndex((int)play.CenterDotShape);
             }
         }
 
@@ -162,7 +172,7 @@ namespace KuroAka
 
             if (m_useCenterDotItem != null)
             {
-                m_useCenterDotItem.Setup(m_useCenterDotLabel, GetUseCenterDotLabels(), play.UseCenterDot ? 1 : 0, OnUseCenterDotChanged);
+                m_useCenterDotItem.Setup(m_useCenterDotLabel, GetUseCenterDotLabels(), (int)play.CenterDotShape, OnUseCenterDotChanged);
             }
         }
 
@@ -274,8 +284,10 @@ namespace KuroAka
                 return;
             }
 
-            bool useCenterDot = index > 0;
-            App.SettingsManager.SetUseCenterDot(useCenterDot);
+            PlaySettingsData.CenterDotShapeOption centerDotShape =
+                (PlaySettingsData.CenterDotShapeOption)Mathf.Clamp(index, 0, System.Enum.GetValues(typeof(PlaySettingsData.CenterDotShapeOption)).Length - 1);
+
+            App.SettingsManager.SetCenterDotShape(centerDotShape);
             ApplyPlayPreview();
         }
 
@@ -326,17 +338,145 @@ namespace KuroAka
 
         private string[] GetUseCenterDotLabels()
         {
-            if (m_useCenterDotLabels != null && m_useCenterDotLabels.Length == 2)
+            int shapeCount = System.Enum.GetValues(typeof(PlaySettingsData.CenterDotShapeOption)).Length;
+            if (m_useCenterDotLabels != null && m_useCenterDotLabels.Length == shapeCount)
             {
                 return m_useCenterDotLabels;
             }
 
-            return new string[]
-            {
-                "Off",
-                "On",
-            };
+            string[] fallbackLabels = new string[shapeCount];
+            fallbackLabels[(int)PlaySettingsData.CenterDotShapeOption.Circle] = "원";
+            fallbackLabels[(int)PlaySettingsData.CenterDotShapeOption.Heart] = "하트";
+            fallbackLabels[(int)PlaySettingsData.CenterDotShapeOption.Donut] = "도넛";
+            fallbackLabels[(int)PlaySettingsData.CenterDotShapeOption.Square] = "사각형";
+            return fallbackLabels;
         }
+
+        private void EnsureUseCenterDotSettingItem()
+        {
+            if (m_useCenterDotItem != null || m_hasCreatedUseCenterDotItem)
+            {
+                return;
+            }
+
+            if (m_crosshairColorItem == null)
+            {
+                return;
+            }
+
+            CacheCrosshairGroupPosition();
+
+            RectTransform sourceTransform = m_crosshairColorItem.transform as RectTransform;
+            if (sourceTransform == null)
+            {
+                return;
+            }
+
+            OptionSettingItemUI useCenterDotItem = Instantiate(m_crosshairColorItem, sourceTransform.parent);
+            RectTransform useCenterDotTransform = useCenterDotItem.transform as RectTransform;
+            RectTransform settingsContainerTransform = sourceTransform.parent as RectTransform;
+
+            useCenterDotItem.name = "UseCenterDotItem";
+            useCenterDotTransform.anchorMin = sourceTransform.anchorMin;
+            useCenterDotTransform.anchorMax = sourceTransform.anchorMax;
+            useCenterDotTransform.pivot = sourceTransform.pivot;
+            useCenterDotTransform.sizeDelta = sourceTransform.sizeDelta;
+            useCenterDotTransform.anchoredPosition = sourceTransform.anchoredPosition + new Vector2(0.0f, -k_settingItemVerticalSpacing);
+            useCenterDotTransform.localScale = sourceTransform.localScale;
+            useCenterDotTransform.SetSiblingIndex(sourceTransform.GetSiblingIndex() + 1);
+
+            if (settingsContainerTransform != null)
+            {
+                Vector2 sizeDelta = settingsContainerTransform.sizeDelta;
+                sizeDelta.y += k_settingItemVerticalSpacing;
+                settingsContainerTransform.sizeDelta = sizeDelta;
+            }
+
+            RefreshSettingItemLayout(settingsContainerTransform, useCenterDotTransform);
+            RestoreCrosshairGroupPosition();
+
+            ShiftSettingItem(m_crosshairThicknessItem, -k_settingItemVerticalSpacing);
+            ShiftSettingItem(m_crosshairLengthItem, -k_settingItemVerticalSpacing);
+            ShiftSettingItem(m_crosshairOpacityItem, -k_settingItemVerticalSpacing);
+            ShiftSettingItem(m_crosshairGapItem, -k_settingItemVerticalSpacing);
+            ShiftSettingItem(m_centerDotSizeItem, -k_settingItemVerticalSpacing);
+            ShiftSettingItem(m_centerDotOpacityItem, -k_settingItemVerticalSpacing);
+
+            m_useCenterDotItem = useCenterDotItem;
+            m_hasCreatedUseCenterDotItem = true;
+            RestoreCrosshairGroupPosition();
+        }
+
+        private void ShiftSettingItem(MonoBehaviour settingItem, float offsetY)
+        {
+            if (settingItem == null)
+            {
+                return;
+            }
+
+            RectTransform settingItemTransform = settingItem.transform as RectTransform;
+            if (settingItemTransform == null)
+            {
+                return;
+            }
+
+            Vector2 anchoredPosition = settingItemTransform.anchoredPosition;
+            anchoredPosition.y += offsetY;
+            settingItemTransform.anchoredPosition = anchoredPosition;
+        }
+
+        private void RefreshSettingItemLayout(RectTransform settingsContainerTransform, RectTransform useCenterDotTransform)
+        {
+            Canvas.ForceUpdateCanvases();
+
+            if (useCenterDotTransform != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(useCenterDotTransform);
+            }
+
+            if (settingsContainerTransform != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(settingsContainerTransform);
+            }
+        }
+
+        private void CacheCrosshairGroupPosition()
+        {
+            if (m_crosshairGroupTransform != null)
+            {
+                return;
+            }
+
+            if (m_crosshairColorItem == null)
+            {
+                return;
+            }
+
+            m_crosshairGroupTransform = m_crosshairColorItem.transform.parent as RectTransform;
+            if (m_crosshairGroupTransform == null)
+            {
+                return;
+            }
+
+            m_crosshairGroupAnchoredPosition = m_crosshairGroupTransform.anchoredPosition;
+        }
+
+        private void RestoreCrosshairGroupPosition()
+        {
+            if (m_crosshairGroupTransform == null)
+            {
+                CacheCrosshairGroupPosition();
+            }
+
+            if (m_crosshairGroupTransform == null)
+            {
+                return;
+            }
+
+            m_crosshairGroupTransform.anchoredPosition = m_crosshairGroupAnchoredPosition;
+        }
+
+
 
         private int GetClosestCrosshairColorIndex(Color targetColor)
         {

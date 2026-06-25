@@ -17,6 +17,8 @@ namespace KuroAka
         private static readonly int s_smokeOutProgress = Shader.PropertyToID("_SmokeOutProgress");
 
         [SerializeField] private ScriptableRendererFeature m_fullScreenPassFeature;
+        [SerializeField] private ScriptableRendererFeature m_enemyVisibleRenderFeature;
+        [SerializeField] private ScriptableRendererFeature m_enemyHiddenRenderFeature;
         [SerializeField] private float m_smokeInDuration = 0.35f;
         [SerializeField] private float m_smokeOutDuration = 0.35f;
         [SerializeField] private bool m_resetSmokeOnDisable = true;
@@ -44,10 +46,13 @@ namespace KuroAka
             m_originalMaterial = m_fullScreenRendererFeature.passMaterial;
             m_internalMaterial = new Material(m_originalMaterial);
             m_fullScreenRendererFeature.passMaterial = m_internalMaterial;
+
+            SetEnemySilhouetteFeaturesEnabled(false);
         }
 
         private void Start()
         {
+            SetEnabled(true);
             ResetSmokeImmediately();
         }
 
@@ -88,11 +93,20 @@ namespace KuroAka
             }
 
             RestoreOriginalMaterial();
+            SetEnabled(false);
+            SetEnemySilhouetteFeaturesEnabled(false);
         }
 
         private void OnDestroy()
         {
             RestoreOriginalMaterial();
+            SetEnabled(false);
+            SetEnemySilhouetteFeaturesEnabled(false);
+        }
+
+        public void SetEnabled(bool isEnabled)
+        {
+            m_fullScreenRendererFeature.SetActive(isEnabled);
         }
 
         public void PlaySmokeIn()
@@ -105,6 +119,8 @@ namespace KuroAka
             m_transitionType = TransitionType.In;
             m_transitionElapsed = 0f;
             m_transitionDuration = Mathf.Max(0f, m_smokeInDuration);
+
+            SetEnemySilhouetteFeaturesEnabled(true);
         }
 
         public void PlaySmokeOut()
@@ -116,6 +132,8 @@ namespace KuroAka
             m_transitionType = TransitionType.Out;
             m_transitionElapsed = 0f;
             m_transitionDuration = Mathf.Max(0f, m_smokeOutDuration);
+
+            SetEnemySilhouetteFeaturesEnabled(false);
         }
 
         public void ResetSmokeImmediately()
@@ -125,6 +143,7 @@ namespace KuroAka
             m_transitionDuration = 0f;
 
             ResetSmokeShaderToInitialState();
+            SetEnemySilhouetteFeaturesEnabled(false);
         }
 
         private void ResetSmokeShaderToInitialState()
@@ -146,6 +165,19 @@ namespace KuroAka
             {
                 Destroy(m_internalMaterial);
                 m_internalMaterial = null;
+            }
+        }
+
+        private void SetEnemySilhouetteFeaturesEnabled(bool isEnabled)
+        {
+            if (m_enemyVisibleRenderFeature != null)
+            {
+                m_enemyVisibleRenderFeature.SetActive(isEnabled);
+            }
+
+            if (m_enemyHiddenRenderFeature != null)
+            {
+                m_enemyHiddenRenderFeature.SetActive(isEnabled);
             }
         }
     }

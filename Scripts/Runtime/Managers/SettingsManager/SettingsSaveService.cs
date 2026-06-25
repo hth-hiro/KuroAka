@@ -1,6 +1,4 @@
-﻿using System;
-using System.IO;
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// Saves and loads game settings data as a JSON file.
@@ -10,109 +8,53 @@ namespace KuroAka
 {
     public class SettingsSaveService
     {
-        private readonly string m_fileName = "settings.json";
+        private readonly JsonSaveFileService<GameSettingsData> m_saveFileService;
+
+        public SettingsSaveService()
+        {
+            m_saveFileService = new JsonSaveFileService<GameSettingsData>(
+                "settings.json",
+                "SettingsSaveService",
+                CreateDefaultData,
+                Sanitize);
+        }
 
         public void Save(GameSettingsData settingsData)
         {
-            GameSettingsData targetData = settingsData ?? CreateDefaultData();
-
-            try
-            {
-                string json = JsonUtility.ToJson(targetData, true);
-                if (string.IsNullOrWhiteSpace(json))
-                {
-                    KuLogger.LogWarning("SettingsSaveService: Generated json is empty.");
-                    return;
-                }
-
-                File.WriteAllText(GetFilePath(), json);
-            }
-            catch (Exception exception)
-            {
-                KuLogger.LogError($"SettingsSaveService: Failed to save settings. {exception.Message}");
-            }
+            m_saveFileService.Save(settingsData);
         }
 
         public GameSettingsData Load()
         {
-            if (!Exists())
-            {
-                return CreateDefaultData();
-            }
-
-            try
-            {
-                string json = File.ReadAllText(GetFilePath());
-                if (string.IsNullOrWhiteSpace(json))
-                {
-                    return CreateDefaultData();
-                }
-
-                GameSettingsData settingsData = JsonUtility.FromJson<GameSettingsData>(json);
-                if (settingsData == null)
-                {
-                    return CreateDefaultData();
-                }
-
-                if (settingsData.Graphics == null)
-                {
-                    settingsData.Graphics = new GraphicsSettingsData();
-                }
-
-                if (settingsData.Audio == null)
-                {
-                    settingsData.Audio = new AudioSettingsData();
-                }
-
-                if (settingsData.Play == null)
-                {
-                    settingsData.Play = new PlaySettingsData();
-                }
-
-                if (settingsData.Control == null)
-                {
-                    settingsData.Control = new ControlSettingsData();
-                }
-
-                return settingsData;
-            }
-            catch (Exception exception)
-            {
-                KuLogger.LogWarning($"SettingsSaveService: Failed to load settings. {exception.Message}");
-                return CreateDefaultData();
-            }
+            return m_saveFileService.Load();
         }
 
         public bool Exists()
         {
-            return File.Exists(GetFilePath());
+            return m_saveFileService.Exists();
         }
 
         public void Delete()
         {
-            if (!Exists())
-            {
-                return;
-            }
-
-            try
-            {
-                File.Delete(GetFilePath());
-            }
-            catch (Exception exception)
-            {
-                KuLogger.LogWarning($"SettingsSaveService: Failed to delete settings file. {exception.Message}");
-            }
-        }
-
-        private string GetFilePath()
-        {
-            return Path.Combine(Application.persistentDataPath, m_fileName);
+            m_saveFileService.Delete();
         }
 
         private GameSettingsData CreateDefaultData()
         {
             return new GameSettingsData();
+        }
+
+        private void Sanitize(GameSettingsData settingsData)
+        {
+            if (settingsData == null)
+            {
+                return;
+            }
+
+            settingsData.Graphics = settingsData.Graphics;
+            settingsData.Audio = settingsData.Audio;
+            settingsData.Play = settingsData.Play;
+            settingsData.Control = settingsData.Control;
         }
     }
 }

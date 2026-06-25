@@ -11,6 +11,8 @@ namespace KuroAka
     [RequireComponent(typeof(UltimateGaugeController))]
     [RequireComponent(typeof(PlayerStealthVisibility))]
     [RequireComponent(typeof(FullscreenSmokeController))]
+    [RequireComponent(typeof(DokkaebiUltimateController))]
+    [RequireComponent(typeof(PlayerCharmController))]
     public class PlayerController : MonoBehaviour, IPlayerTransitionBroker
     {
         private static PlayerController s_instance;
@@ -23,8 +25,11 @@ namespace KuroAka
         [SerializeField] private UltimateGaugeController m_ultimateGauge;
         [SerializeField] private PlayerStealthVisibility m_stealthVisibility;
         [SerializeField] private FullscreenSmokeController m_fullscreenSmokeController;
+        [SerializeField] private DokkaebiUltimateController m_dokkaebiUltimateController;
+        [SerializeField] private PlayerCharmController m_charmController;
         [SerializeField] private Transform m_projectileAimTarget;
 
+        private FPSCamera m_fpsCamera;
         private StateMachine<PlayerContext> m_locomotionSM;
         private StateMachine<PlayerContext> m_traversalSM;
         private StateMachine<PlayerContext> m_combatSM;
@@ -37,6 +42,7 @@ namespace KuroAka
         private float m_executionBufferUntil;
         private float m_ultimateBufferUntil;
         private float m_reloadBufferUntil;
+        private float m_autoReloadAt;
         private TraversalStateId? m_requestedTraversalState;
         private CombatStateId? m_requestedCombatState;
         private LocomotionStateId? m_requestedLocomotionState;
@@ -46,6 +52,7 @@ namespace KuroAka
 
         public static PlayerController Instance => s_instance;
         public Transform ProjectileAimTarget => m_projectileAimTarget != null ? m_projectileAimTarget : transform;
+        public Camera AimCamera => m_ctx != null && m_ctx.AimCamera != null ? m_ctx.AimCamera : Camera.main;
 
         public event Action OnDied;
 
@@ -67,14 +74,19 @@ namespace KuroAka
             m_ultimateGauge = GetComponent<UltimateGaugeController>();
             m_stealthVisibility = GetComponent<PlayerStealthVisibility>();
             m_fullscreenSmokeController = GetComponent<FullscreenSmokeController>();
+            m_dokkaebiUltimateController = GetComponent<DokkaebiUltimateController>();
+            m_charmController = GetComponent<PlayerCharmController>();
+            m_fpsCamera = GetComponentInChildren<FPSCamera>(true);
 
             m_ctx = new PlayerContext(
                 m_movement,
                 m_combat,
+                m_charmController,
                 m_animator,
                 m_ultimateGauge,
                 m_fullscreenSmokeController,
-                m_stealthVisibility);
+                m_stealthVisibility,
+                m_dokkaebiUltimateController);
             m_ctx.TransitionBroker = this;
             m_locomotionSM = new StateMachine<PlayerContext>(m_ctx);
             m_traversalSM = new StateMachine<PlayerContext>(m_ctx);
@@ -108,6 +120,7 @@ namespace KuroAka
 
             m_ctx.DidSuccessfulAttackThisFrame = false;
             ApplyInputFromReader();
+            ProcessCharmInput();
             ApplyBufferedIntents();
             ResolveBrokerRequests();
 
@@ -115,6 +128,7 @@ namespace KuroAka
             m_locomotionSM.Update();
             m_traversalSM.Update();
             m_combatSM.Update();
+            ScheduleAutoReloadIfNeeded();
             m_specialSM.Update();
             ResolveBrokerRequests();
 
@@ -122,7 +136,8 @@ namespace KuroAka
             // Applying regular movement here together would stack displacement unexpectedly.
             if (!m_traversalSM.IsIn(TraversalStateId.Vault)
                 && !m_ctx.RopeConsumesMovement
-                && !m_ctx.ExecutionConsumesMovement)
+                && !m_ctx.ExecutionConsumesMovement
+                && !m_ctx.BossFinaleConsumesMovement)
             {
                 m_ctx.Movement.ApplyMovement();
             }
@@ -150,7 +165,6 @@ namespace KuroAka
             }
 
             m_isDead = true;
-            m_movement.SetUltimateMoveSpeedMultiplier(1f);
             m_ultimateGauge.SetUltimateActive(false);
             m_stealthVisibility.SetStealthed(false);
             m_fullscreenSmokeController.ResetSmokeImmediately();
@@ -164,6 +178,11 @@ namespace KuroAka
         private void ApplyInputFromReader()
         {
             Vector2 v = m_playerInputReader.MoveInput;
+
+            if (m_ctx.BossFinaleConsumesMovement)
+            {
+                v = Vector2.zero;
+            }
 
             // Ignore tiny stick jitter/noise around zero input.
             if (v.sqrMagnitude <= m_moveDeadzone * m_moveDeadzone)
@@ -182,6 +201,7 @@ namespace KuroAka
             m_ctx.ReloadPressed = m_playerInputReader.ReloadPressed;
             m_ctx.RopePressed = m_playerInputReader.RopePressed;
             m_ctx.ForwardHeld = v.y > 0f;
+            m_ctx.YondooHeld = m_playerInputReader.UltHoldHeld;
             m_ctx.AimCamera = Camera.main;
 
             if (m_ctx.Movement.IsGrounded)
@@ -200,6 +220,7 @@ namespace KuroAka
                 && !IsTraversalActive)
             {
                 m_executionBufferUntil = Time.time + 0.15f;
+                BossPlayerThreatSignals.NotifyThreat();
             }
 
             if (m_playerInputReader.UltimatePressed)
@@ -260,7 +281,7 @@ namespace KuroAka
             m_combatSM.Register(CombatStateId.HitReact, new HitReactState());
 
             m_specialSM.Register(SpecialStateId.None, new InlineState<PlayerContext>());
-            m_specialSM.Register(SpecialStateId.SmokeUltimate, new SmokeUltimateState());
+            m_specialSM.Register(SpecialStateId.DokkaebiUltimate, new DokkaebiUltimateState());
         }
 
         private void OnIdleEnter(PlayerContext ctx)
@@ -409,7 +430,7 @@ namespace KuroAka
                 && !IsTraversalActive
                 && m_ultimateGauge.IsFull)
             {
-                RequestSpecial(SpecialStateId.SmokeUltimate);
+                RequestSpecial(SpecialStateId.DokkaebiUltimate);
                 requestedUltimateThisFrame = true;
             }
             else if (m_ultimateBufferUntil > 0f && Time.time > m_ultimateBufferUntil)
@@ -491,6 +512,47 @@ namespace KuroAka
             {
                 m_reloadBufferUntil = 0f;
             }
+
+            if (m_autoReloadAt > 0f && Time.time >= m_autoReloadAt)
+            {
+                if (!wantsMeleeThisFrame
+                    && !IsTraversalActive
+                    && canUseCombatWhileCurrentSpecial
+                    && m_ctx.Combat.CanStartReload())
+                {
+                    RequestCombat(CombatStateId.Reload);
+                    m_autoReloadAt = 0f;
+                }
+                else if (!m_ctx.Combat.CanStartReload())
+                {
+                    m_autoReloadAt = 0f;
+                }
+            }
+        }
+
+        private void ScheduleAutoReloadIfNeeded()
+        {
+            if (!m_ctx.DidSuccessfulAttackThisFrame)
+            {
+                return;
+            }
+
+            if (!m_combatSM.IsIn(CombatStateId.RangedAttack))
+            {
+                return;
+            }
+
+            if (!m_ctx.Combat.IsAmmoEmpty)
+            {
+                return;
+            }
+
+            if (!m_ctx.Combat.CanStartReload())
+            {
+                return;
+            }
+
+            m_autoReloadAt = Time.time + m_ctx.Combat.AutoReloadDelay;
         }
 
         private void ResolveBrokerRequests()
@@ -534,25 +596,27 @@ namespace KuroAka
                 && !IsTraversalActive
                 && !IsSpecialBlockingOtherStates())
             {
-                m_combatSM.TransitionTo(m_requestedCombatState.Value);
-                if (m_requestedCombatState.Value == CombatStateId.MeleeAttack)
+                CombatStateId requestedCombatState = m_requestedCombatState.Value;
+                m_combatSM.TransitionTo(requestedCombatState);
+                if (requestedCombatState == CombatStateId.MeleeAttack)
                 {
                     m_meleeAttackBufferUntil = 0f;
                 }
 
-                if (m_requestedCombatState.Value == CombatStateId.Execution)
+                if (requestedCombatState == CombatStateId.Execution)
                 {
                     m_executionBufferUntil = 0f;
                 }
 
-                if (m_requestedCombatState.Value == CombatStateId.RangedAttack)
+                if (requestedCombatState == CombatStateId.RangedAttack)
                 {
                     m_rangedAttackBufferUntil = 0f;
                 }
 
-                if (m_requestedCombatState.Value == CombatStateId.Reload)
+                if (requestedCombatState == CombatStateId.Reload)
                 {
                     m_reloadBufferUntil = 0f;
+                    m_autoReloadAt = 0f;
                 }
             }
 
@@ -639,6 +703,70 @@ namespace KuroAka
             m_requestedCombatState = stateId;
         }
 
+        public void RequestBossHitReact(float durationSeconds)
+        {
+            if (m_ctx == null)
+            {
+                return;
+            }
+
+            float duration = Mathf.Max(0.01f, durationSeconds);
+            m_ctx.HitReactEndTime = Time.time + duration;
+            RequestCombat(CombatStateId.HitReact);
+        }
+
+        public bool IsInBossHitReact()
+        {
+            if (m_ctx == null)
+            {
+                return false;
+            }
+
+            return m_combatSM.IsIn(CombatStateId.HitReact) && Time.time < m_ctx.HitReactEndTime;
+        }
+
+        public void EnterBossFinaleConstraint(Vector3 position, Quaternion bodyRotation, float cameraPitchDegrees)
+        {
+            if (m_ctx == null)
+            {
+                return;
+            }
+
+            CharacterController characterController = m_movement.Controller;
+            if (characterController != null)
+            {
+                characterController.enabled = false;
+            }
+
+            transform.SetPositionAndRotation(position, bodyRotation);
+            if (characterController != null)
+            {
+                characterController.enabled = true;
+            }
+
+            Physics.SyncTransforms();
+            m_ctx.BossFinaleConsumesMovement = true;
+            if (m_fpsCamera != null)
+            {
+                m_fpsCamera.SetLookLocked(true);
+                m_fpsCamera.ApplyPitchDegrees(cameraPitchDegrees);
+            }
+        }
+
+        public void ReleaseBossFinaleConstraint()
+        {
+            if (m_ctx == null)
+            {
+                return;
+            }
+
+            m_ctx.BossFinaleConsumesMovement = false;
+            if (m_fpsCamera != null)
+            {
+                m_fpsCamera.SetLookLocked(false);
+            }
+        }
+
         public void RequestSpecial(SpecialStateId stateId)
         {
             m_requestedSpecialState = stateId;
@@ -698,9 +826,51 @@ namespace KuroAka
         public bool IsTraversalActive => m_traversalSM.CurrentId != (int)TraversalStateId.None;
         public bool IsSpecialActive => m_specialSM.CurrentId != (int)SpecialStateId.None;
 
-        private bool IsSmokeUltimateActive()
+        private void ProcessCharmInput()
         {
-            return m_specialSM.IsIn(SpecialStateId.SmokeUltimate);
+            if (m_isDead || m_charmController == null || m_charmController.IsSharedUseLocked)
+            {
+                return;
+            }
+
+            int slotIndex = ResolveCharmSlotInput();
+            if (slotIndex < 0)
+            {
+                return;
+            }
+
+            m_charmController.TryUse(slotIndex, out _);
+        }
+
+        private int ResolveCharmSlotInput()
+        {
+            int pressedCount = 0;
+            int slotIndex = -1;
+
+            if (m_playerInputReader.Slot1Pressed)
+            {
+                pressedCount++;
+                slotIndex = 0;
+            }
+
+            if (m_playerInputReader.Slot2Pressed)
+            {
+                pressedCount++;
+                slotIndex = 1;
+            }
+
+            if (m_playerInputReader.Slot3Pressed)
+            {
+                pressedCount++;
+                slotIndex = 2;
+            }
+
+            if (pressedCount != 1)
+            {
+                return -1;
+            }
+
+            return slotIndex;
         }
 
         private bool IsSpecialBlockingOtherStates()
@@ -710,9 +880,9 @@ namespace KuroAka
                 return false;
             }
 
-            if (IsSmokeUltimateActive())
+            if (m_specialSM.IsIn(SpecialStateId.DokkaebiUltimate))
             {
-                return m_ctx.SpecialStateInputLocked;
+                return false;
             }
 
             return true;

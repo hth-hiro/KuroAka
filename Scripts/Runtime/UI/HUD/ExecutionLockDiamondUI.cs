@@ -1,6 +1,6 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 using UnityEngine.UI;
-using System.Collections.Generic;
 
 namespace KuroAka
 {
@@ -17,6 +17,10 @@ namespace KuroAka
         [SerializeField] private float m_fixedBoxSize = 96f;
         [SerializeField] private Color m_lockedColor = new Color(1f, 0.2f, 0.2f, 1f);
         [SerializeField] private bool m_hiddenWhenOffscreen = true;
+        [SerializeField] private float m_maxDisplayDistance = 10f;
+        [SerializeField] private float m_minDisplayScale = 0.6f;
+        [SerializeField] private float m_maxDisplayScale = 1f;
+        [SerializeField] private AnimationCurve m_distanceScaleCurve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
 
         private RectTransform m_canvasRect;
         private Canvas m_canvas;
@@ -62,13 +66,20 @@ namespace KuroAka
             }
 
             Vector3 worldAnchor = ResolveWorldAnchor(target, hitCollider);
+            float distanceToTarget = Vector3.Distance(m_aimCamera.transform.position, worldAnchor);
+            if (distanceToTarget > Mathf.Max(0.01f, m_maxDisplayDistance))
+            {
+                SetVisible(false);
+                return;
+            }
+
             if (!TryConvertToCanvasPoint(worldAnchor, out Vector2 localPoint))
             {
                 SetVisible(false);
                 return;
             }
 
-            ApplyDiamondVisual(localPoint);
+            ApplyDiamondVisual(localPoint, distanceToTarget);
         }
 
         private bool TryResolveRuntimeReferences()
@@ -168,9 +179,17 @@ namespace KuroAka
                 + targetRoot.TransformVector(m_playerMovement.ExecutionConfig.AimLockAnchorOffset);
         }
 
-        private void ApplyDiamondVisual(Vector2 localPoint)
+        private void ApplyDiamondVisual(Vector2 localPoint, float distanceToTarget)
         {
-            float size = Mathf.Max(1f, m_fixedBoxSize);
+            float maxDistance = Mathf.Max(0.01f, m_maxDisplayDistance);
+            float distanceRatio = Mathf.Clamp01(distanceToTarget / maxDistance);
+            float curveRatio = Mathf.Clamp01(m_distanceScaleCurve.Evaluate(distanceRatio));
+            float displayScale = Mathf.Lerp(
+                Mathf.Max(0.01f, m_minDisplayScale),
+                Mathf.Max(0.01f, m_maxDisplayScale),
+                curveRatio);
+            float size = Mathf.Max(1f, m_fixedBoxSize * displayScale);
+
             m_diamondRect.anchoredPosition = localPoint;
             m_diamondRect.sizeDelta = new Vector2(size, size);
             m_diamondRect.localRotation = Quaternion.Euler(0f, 0f, 45f);

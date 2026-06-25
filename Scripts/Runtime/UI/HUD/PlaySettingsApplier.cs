@@ -18,7 +18,6 @@ namespace KuroAka
         {
             if (App.SettingsManager == null)
             {
-                KuLogger.LogWarning("PlaySettingsApplier could not register because App.SettingsManager is null.");
                 return;
             }
 
@@ -40,13 +39,14 @@ namespace KuroAka
             }
 
             CrosshairViewData viewData = CrosshairViewData.FromPlaySettingsData(settings);
+            HUDManager hudManager = GetHUDManager();
+            CrosshairUI previewCrosshairUI = GetPreviewCrosshairUI();
 
-            if (GetHUDManager() != null)
+            if (hudManager != null)
             {
-                m_hudManager.ApplyCrosshairViewData(viewData);
+                hudManager.ApplyCrosshairViewData(viewData);
             }
 
-            CrosshairUI previewCrosshairUI = GetPreviewCrosshairUI();
             if (previewCrosshairUI != null)
             {
                 previewCrosshairUI.ApplyViewData(viewData);
@@ -55,57 +55,139 @@ namespace KuroAka
 
         private void BindReferences()
         {
-            CacheHUDManager();
-            CachePauseMenuView();
-            CachePreviewCrosshairUI();
+            ResolveHUDManager();
+            ResolvePreviewCrosshairUI();
         }
 
         private HUDManager GetHUDManager()
         {
-            CacheHUDManager();
+            ResolveHUDManager();
             return m_hudManager;
         }
 
-        private void CacheHUDManager()
+        private CrosshairUI GetPreviewCrosshairUI()
+        {
+            ResolvePreviewCrosshairUI();
+            return m_previewCrosshairUI;
+        }
+
+        private void ResolveHUDManager()
         {
             if (m_hudManager != null)
             {
                 return;
             }
 
-            m_hudManager = Object.FindFirstObjectByType<HUDManager>(FindObjectsInactive.Include);
-        }
-
-        private void CachePauseMenuView()
-        {
-            if (m_pauseMenuView != null)
+            HUDManager[] hudManagers = Object.FindObjectsByType<HUDManager>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            if (hudManagers.Length == 0)
             {
                 return;
             }
 
-            m_pauseMenuView = Object.FindFirstObjectByType<PauseMenuView>(FindObjectsInactive.Include);
+            m_hudManager = hudManagers[0];
         }
 
-        private void CachePreviewCrosshairUI()
+        private void ResolvePreviewCrosshairUI()
         {
-            if (m_previewCrosshairUI != null)
+            CrosshairUI pauseMenuPreviewCrosshairUI = ResolvePreviewCrosshairFromPauseMenuView(m_pauseMenuView);
+            if (pauseMenuPreviewCrosshairUI != null)
             {
+                m_previewCrosshairUI = pauseMenuPreviewCrosshairUI;
                 return;
             }
 
-            CachePauseMenuView();
-            if (m_pauseMenuView == null)
+            if (IsUsablePreviewCrosshair(m_previewCrosshairUI))
             {
+                PauseMenuView previewOwner = ResolveOwningPauseMenuView(m_previewCrosshairUI);
+                if (previewOwner != null)
+                {
+                    m_pauseMenuView = previewOwner;
+                }
+
                 return;
             }
 
-            m_previewCrosshairUI = m_pauseMenuView.PreviewCrosshairUI;
+            PauseMenuView[] pauseMenuViews = Object.FindObjectsByType<PauseMenuView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            PauseMenuView resolvedPauseMenuView = null;
+            CrosshairUI resolvedPreviewCrosshairUI = ResolvePreviewCrosshairFromScene(pauseMenuViews, ref resolvedPauseMenuView);
+            m_pauseMenuView = resolvedPauseMenuView;
+            m_previewCrosshairUI = resolvedPreviewCrosshairUI;
         }
 
-        private CrosshairUI GetPreviewCrosshairUI()
+        private CrosshairUI ResolvePreviewCrosshairFromPauseMenuView(PauseMenuView pauseMenuView)
         {
-            CachePreviewCrosshairUI();
-            return m_previewCrosshairUI;
+            if (pauseMenuView == null)
+            {
+                return null;
+            }
+
+            CrosshairUI previewCrosshairUI = pauseMenuView.PreviewCrosshairUI;
+            if (!IsUsablePreviewCrosshair(previewCrosshairUI))
+            {
+                return null;
+            }
+
+            return previewCrosshairUI;
+        }
+
+        private CrosshairUI ResolvePreviewCrosshairFromScene(PauseMenuView[] pauseMenuViews, ref PauseMenuView resolvedPauseMenuView)
+        {
+            CrosshairUI fallbackCandidate = null;
+            PauseMenuView fallbackCandidateOwner = null;
+
+            for (int i = 0; i < pauseMenuViews.Length; i++)
+            {
+                PauseMenuView pauseMenuView = pauseMenuViews[i];
+                CrosshairUI previewCrosshairUI = ResolvePreviewCrosshairFromPauseMenuView(pauseMenuView);
+                if (previewCrosshairUI == null)
+                {
+                    continue;
+                }
+
+                if (fallbackCandidate == null)
+                {
+                    fallbackCandidate = previewCrosshairUI;
+                    fallbackCandidateOwner = pauseMenuView;
+                }
+
+                if (!previewCrosshairUI.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                resolvedPauseMenuView = pauseMenuView;
+                return previewCrosshairUI;
+            }
+
+            resolvedPauseMenuView = fallbackCandidateOwner;
+            return fallbackCandidate;
+        }
+
+        private PauseMenuView ResolveOwningPauseMenuView(CrosshairUI previewCrosshairUI)
+        {
+            if (previewCrosshairUI == null)
+            {
+                return null;
+            }
+
+            Transform current = previewCrosshairUI.transform;
+            while (current != null)
+            {
+                PauseMenuView pauseMenuView = current.GetComponent<PauseMenuView>();
+                if (pauseMenuView != null)
+                {
+                    return pauseMenuView;
+                }
+
+                current = current.parent;
+            }
+
+            return null;
+        }
+
+        private bool IsUsablePreviewCrosshair(CrosshairUI previewCrosshairUI)
+        {
+            return previewCrosshairUI != null && previewCrosshairUI.HasPreviewShaderMaterials;
         }
     }
 }

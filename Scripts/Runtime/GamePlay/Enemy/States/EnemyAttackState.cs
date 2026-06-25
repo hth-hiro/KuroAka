@@ -17,7 +17,35 @@
                 return;
             }
 
-            if (!owner.Controller.HasTarget())
+            if (owner.Controller.IsPassiveNeutralized)
+            {
+                return;
+            }
+
+            if (owner.Controller.TryEnterBossGroggyStateIfNeeded())
+            {
+                return;
+            }
+
+            if (owner.Controller.IsBossPatternAttackActive())
+            {
+                if (!owner.Controller.TickBossAttackPattern())
+                {
+                    return;
+                }
+
+                if (owner.Controller.ShouldBlockBossCombatLogic())
+                {
+                    owner.Controller.TryEnterBossGroggyStateIfNeeded();
+                    return;
+                }
+
+                owner.Controller.CompleteAttackCooldown();
+                owner.Controller.RequestBossCombatIdle();
+                return;
+            }
+
+            if (owner.Controller.IsTargetLostForChase())
             {
                 owner.Controller.RequestState(EnemyStateId.Comeback);
                 return;
@@ -36,11 +64,6 @@
 
             if (!owner.Runtime.IsAttackInProgress)
             {
-                if (owner.Config.Type == EnemyType.Melee && owner.Controller.TryBeginMeleeDash())
-                {
-                    return;
-                }
-
                 owner.Controller.StartAttackWindup();
                 return;
             }
@@ -52,11 +75,20 @@
 
             owner.Controller.TryPerformAttack();
             owner.Controller.CompleteAttackCooldown();
-            owner.Controller.RequestState(EnemyStateId.Chase);
+
+            if (owner.Controller.IsBossMode())
+            {
+                owner.Controller.RequestBossCombatIdle();
+            }
+            else
+            {
+                owner.Controller.RequestState(EnemyStateId.Chase);
+            }
         }
 
         public void OnExit(EnemyContext owner)
         {
+            owner.Runtime.IsAttackInProgress = false;
             EnemyNavMeshGuards.SetStopped(owner.Agent, false);
         }
 

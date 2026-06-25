@@ -72,9 +72,12 @@ namespace KuroAka
         [Header("Labels")]
         [SerializeField] private string m_waitingLabel = "입력 대기 중...";
         [SerializeField] private string m_invalidBindingLabel = "Not Bound";
+        [SerializeField] private string m_duplicateBindingLabel = "중복된 입력입니다.";
 
         private bool m_isInitialized;
         private int m_currentRebindingIndex = -1;
+        private int m_statusBindingItemIndex = -1;
+        private RebindResultType m_lastRebindResult = RebindResultType.Success;
 
         private void OnEnable()
         {
@@ -179,6 +182,7 @@ namespace KuroAka
                 return;
             }
 
+            ClearRebindStatus();
             m_currentRebindingIndex = bindingItemIndex;
             SetButtonsInteractable(false);
             SetWaitingState(bindingItemIndex, true);
@@ -199,14 +203,24 @@ namespace KuroAka
             }
         }
 
-        private void OnRebindCompleted()
+        private void OnRebindCompleted(RebindResultType resultType)
         {
             int reboundIndex = m_currentRebindingIndex;
             m_currentRebindingIndex = -1;
 
             SetButtonsInteractable(true);
             SetWaitingState(reboundIndex, false);
-            Refresh();
+
+            if (resultType == RebindResultType.Success)
+            {
+                ClearRebindStatus();
+                Refresh();
+                return;
+            }
+
+            m_statusBindingItemIndex = reboundIndex;
+            m_lastRebindResult = resultType;
+            RefreshBindingText(reboundIndex);
         }
 
         private void OnRebindCanceled()
@@ -214,6 +228,7 @@ namespace KuroAka
             int reboundIndex = m_currentRebindingIndex;
             m_currentRebindingIndex = -1;
 
+            ClearRebindStatus();
             SetButtonsInteractable(true);
             SetWaitingState(reboundIndex, false);
             RefreshBindingText(reboundIndex);
@@ -283,7 +298,7 @@ namespace KuroAka
 
             if (bindingItem.StatusText != null)
             {
-                bindingItem.StatusText.text = string.Empty;
+                bindingItem.StatusText.text = GetStatusText(bindingItemIndex);
             }
         }
 
@@ -313,7 +328,7 @@ namespace KuroAka
 
             if (bindingItem.StatusText != null)
             {
-                bindingItem.StatusText.text = string.Empty;
+                bindingItem.StatusText.text = GetStatusText(bindingItemIndex);
             }
         }
 
@@ -347,6 +362,27 @@ namespace KuroAka
         private bool IsValidBindingItemIndex(int bindingItemIndex)
         {
             return m_bindingItems != null && bindingItemIndex >= 0 && bindingItemIndex < m_bindingItems.Length;
+        }
+
+        private void ClearRebindStatus()
+        {
+            m_statusBindingItemIndex = -1;
+            m_lastRebindResult = RebindResultType.Success;
+        }
+
+        private string GetStatusText(int bindingItemIndex)
+        {
+            if (m_statusBindingItemIndex != bindingItemIndex)
+            {
+                return string.Empty;
+            }
+
+            if (m_lastRebindResult == RebindResultType.DuplicateBinding)
+            {
+                return m_duplicateBindingLabel;
+            }
+
+            return string.Empty;
         }
     }
 }

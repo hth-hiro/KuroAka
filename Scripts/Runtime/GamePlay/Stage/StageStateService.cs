@@ -1,4 +1,6 @@
-﻿namespace KuroAka
+﻿using UnityEngine;
+
+namespace KuroAka
 {
     public static class StageStateService
     {
@@ -45,6 +47,16 @@
         public static void UnregisterMonster(StageMonsterTracker tracker)
         {
             s_current?.UnregisterMonster(tracker);
+        }
+
+        public static void TryNotifyBossDefeated(GameObject defeatedTarget)
+        {
+            if (s_current == null || defeatedTarget == null)
+            {
+                return;
+            }
+
+            s_current.NotifyBossDefeated(defeatedTarget);
         }
     }
 }

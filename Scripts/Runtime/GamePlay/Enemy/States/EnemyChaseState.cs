@@ -18,13 +18,42 @@
                 return;
             }
 
+            if (owner.Controller.IsPassiveNeutralized)
+            {
+                return;
+            }
+
+            if (owner.Controller.TryEnterBossGroggyStateIfNeeded())
+            {
+                return;
+            }
+
             if (!owner.Controller.HasTarget())
             {
                 owner.Controller.RequestState(EnemyStateId.Comeback);
                 return;
             }
 
-            if (owner.Config.Type == EnemyType.Ranged && owner.Controller.IsChaseDurationExpired())
+            if (owner.Controller.IsBossMode())
+            {
+                if (owner.Controller.TryEnsureBossPatternExecution())
+                {
+                    return;
+                }
+
+                owner.Controller.TrySetDestination(owner.Controller.GetTarget().position);
+
+                if (owner.Controller.ShouldBossLeaveChaseForCombatIdle())
+                {
+                    owner.Controller.RequestBossCombatIdle();
+                }
+
+                return;
+            }
+
+            if (owner.Config.Type == EnemyType.Ranged
+                && !owner.Controller.ShouldSkipRangedChaseDuration()
+                && owner.Controller.IsChaseDurationExpired())
             {
                 owner.Controller.RequestState(EnemyStateId.Comeback);
                 return;
@@ -36,10 +65,35 @@
                 return;
             }
 
+            owner.Controller.TickEliteStealthMoveChase();
+
+            if (owner.Controller.TryBeginEliteStealthMove())
+            {
+                return;
+            }
+
             if (owner.Controller.IsTargetInAttackRange())
             {
                 owner.Controller.RequestState(EnemyStateId.Attack);
                 return;
+            }
+
+            if (!owner.Controller.IsEliteStealthSequenceActive())
+            {
+                owner.Controller.TickEliteTeleportChase();
+
+                if (owner.Controller.TryBeginEliteTeleport())
+                {
+                    return;
+                }
+            }
+
+            if (owner.Config.Type == EnemyType.Melee && owner.Controller.CanMeleeDashFromChase())
+            {
+                if (owner.Controller.TryBeginMeleeDash())
+                {
+                    return;
+                }
             }
 
             owner.Controller.TrySetDestination(owner.Controller.GetTarget().position);

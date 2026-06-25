@@ -6,9 +6,9 @@ namespace KuroAka
     {
         private const int k_requiredHeadshotCount = 10;
         private const int k_allowedHitCount = 3;
-        private const string k_headshotConditionFormat = "\uD5E4\uB4DC\uC0F7 {0} \uC774\uC0C1";
-        private const string k_hitConditionFormat = "\uD53C\uACA9 {0} \uC774\uD558";
-        private const string k_clearConditionFormat = "{0} \uC774\uB0B4 \uD074\uB9AC\uC5B4";
+        private const string k_headshotConditionFormat = "헤드샷 {0} 이상";
+        private const string k_hitConditionFormat = "피격 {0} 이하";
+        private const string k_clearConditionFormat = "{0} 이내 클리어";
 
         [SerializeField] private RankScoreSettings m_rankSettings;
         [SerializeField] private StageRankResultUI m_rankResultUI;
@@ -40,8 +40,13 @@ namespace KuroAka
 
         public void StartStage()
         {
-            ResetRecord();
-            m_stageStartTime = Time.time;
+            StartStage(null);
+        }
+
+        public void StartStage(RankRecord initialRecord)
+        {
+            ApplyInitialRecord(initialRecord);
+            m_stageStartTime = Time.time - m_currentRecord.ClearTime;
             m_isTracking = true;
         }
 
@@ -131,8 +136,8 @@ namespace KuroAka
             RankRecord resultRecord = new RankRecord(m_currentRecord);
             int totalScore = CalculateTotalScore(resultRecord);
             RankGrade grade = CalculateGrade(totalScore);
-            int rewardCurrency = CalculateReward(grade);
-            return new RankResult(totalScore, grade, rewardCurrency, resultRecord);
+            CurrencyRewardData[] rewards = CalculateRewards(grade);
+            return new RankResult(totalScore, grade, rewards, resultRecord);
         }
 
         public string[] BuildConditionTitles()
@@ -211,7 +216,13 @@ namespace KuroAka
             return RankGrade.C;
         }
 
-        private int CalculateReward(RankGrade grade)
+        private CurrencyRewardData[] CalculateRewards(RankGrade grade)
+        {
+            int rewardAmount = CalculateRewardAmount(grade);
+            return new[] { new CurrencyRewardData(m_rankSettings.RewardCurrencyType, rewardAmount) };
+        }
+
+        private int CalculateRewardAmount(RankGrade grade)
         {
             switch (grade)
             {
@@ -234,15 +245,32 @@ namespace KuroAka
                 return 0;
             }
 
-            return Mathf.FloorToInt(remainingTime) * m_rankSettings.TimeBonusPerSecond;
+            return Mathf.RoundToInt(remainingTime) * m_rankSettings.TimeBonusPerSecond;
         }
 
         private string FormatConditionTime(float seconds)
         {
-            int totalSeconds = Mathf.Max(0, Mathf.CeilToInt(seconds));
+            int totalSeconds = Mathf.Max(0, Mathf.RoundToInt(seconds));
             int minutes = totalSeconds / 60;
-            int remainSeconds = totalSeconds % 60;
-            return string.Format("{0:00}:{1:00}", minutes, remainSeconds);
+            int remainingSeconds = totalSeconds % 60;
+            return string.Format("{0:00}:{1:00}", minutes, remainingSeconds);
+        }
+
+        private void ApplyInitialRecord(RankRecord initialRecord)
+        {
+            if (initialRecord == null)
+            {
+                m_currentRecord.Reset();
+                return;
+            }
+
+            m_currentRecord.HeadshotKills = initialRecord.HeadshotKills;
+            m_currentRecord.SkillKills = initialRecord.SkillKills;
+            m_currentRecord.AerialKills = initialRecord.AerialKills;
+            m_currentRecord.MaxCombo = initialRecord.MaxCombo;
+            m_currentRecord.HitCount = initialRecord.HitCount;
+            m_currentRecord.DeathCount = initialRecord.DeathCount;
+            m_currentRecord.ClearTime = initialRecord.ClearTime;
         }
     }
 }

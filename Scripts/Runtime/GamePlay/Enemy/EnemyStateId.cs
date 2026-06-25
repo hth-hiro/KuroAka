@@ -9,5 +9,6 @@
         Move = 4,
         Comeback = 5,
         Dead = 6,
+        Groggy = 7,
     }
 }

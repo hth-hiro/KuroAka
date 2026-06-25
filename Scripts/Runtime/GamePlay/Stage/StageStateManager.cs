@@ -202,12 +202,49 @@ namespace KuroAka
             }
 
             StageMonsterTracker tracker = info.Target.GetComponentInParent<StageMonsterTracker>();
-            if (tracker == null)
+            if (tracker != null)
+            {
+                MarkMonsterDefeated(tracker);
+            }
+
+            TryCompleteOnBossDefeated(info.Target);
+        }
+
+        public void NotifyBossDefeated(GameObject defeatedTarget)
+        {
+            if (m_hasFinalizedStage || defeatedTarget == null)
             {
                 return;
             }
 
-            MarkMonsterDefeated(tracker);
+            BossOrchestrator bossOrchestrator = defeatedTarget.GetComponentInParent<BossOrchestrator>();
+            if (bossOrchestrator == null)
+            {
+                return;
+            }
+
+            StageMonsterTracker tracker = defeatedTarget.GetComponentInParent<StageMonsterTracker>();
+            if (tracker != null)
+            {
+                MarkMonsterDefeated(tracker);
+            }
+
+            CompleteStage();
+        }
+
+        private void TryCompleteOnBossDefeated(GameObject defeatedTarget)
+        {
+            if (m_hasFinalizedStage || defeatedTarget == null)
+            {
+                return;
+            }
+
+            if (defeatedTarget.GetComponentInParent<BossOrchestrator>() == null)
+            {
+                return;
+            }
+
+            CompleteStage();
         }
 
         private void MarkMonsterDefeated(StageMonsterTracker tracker)
@@ -257,6 +294,11 @@ namespace KuroAka
             OnStageCleared?.Invoke();
 
             if (!EnsureRankGameplayBinder())
+            {
+                return;
+            }
+
+            if (TryAdvanceToNextScene())
             {
                 return;
             }
@@ -353,6 +395,23 @@ namespace KuroAka
             }
 
             return target.transform.root.gameObject == root;
+        }
+
+        private bool TryAdvanceToNextScene()
+        {
+            StageFlowService stageFlowService = App.StageFlowService;
+            if (stageFlowService == null || !stageFlowService.HasNextSceneForActiveScene())
+            {
+                return false;
+            }
+
+            if (!stageFlowService.CanLoadNextSceneForActiveScene())
+            {
+                return false;
+            }
+
+            m_rankGameplayBinder.CompleteSceneProgress();
+            return stageFlowService.TryLoadNextScene();
         }
     }
 }

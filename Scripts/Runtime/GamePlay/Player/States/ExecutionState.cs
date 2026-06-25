@@ -65,9 +65,26 @@ namespace KuroAka
                     out Collider hitCollider))
             {
                 PerformTeleportBehind(ctx, target.transform);
-                bool killed = target.TryApplyDamage(ctx.Movement.ExecutionConfig.Damage, ctx.Movement.gameObject, hitCollider);
+                EnemyController bossTarget = target.GetComponentInParent<EnemyController>();
+                bool killed = false;
+                if (bossTarget != null && bossTarget.TryConsumeBossFinaleExecution())
+                {
+                    killed = true;
+                }
+                else
+                {
+                    target.TryApplyDamage(
+                        ctx.Movement.ExecutionConfig.Damage,
+                        ctx.Movement.gameObject,
+                        hitCollider,
+                        false,
+                        true,
+                        out killed);
+                }
+
                 if (killed)
                 {
+                    TryRegisterExecutionSkillKill(ctx, bossTarget != null);
                     m_shouldResetCooldown = true;
                 }
 
@@ -84,6 +101,7 @@ namespace KuroAka
 
             m_dashTravelled = 0f;
             m_phase = Phase.Dash;
+            BossPlayerMobilitySignals.NotifyGroundMobility();
             ctx.ExecutionConsumesMovement = true;
         }
 
@@ -137,6 +155,22 @@ namespace KuroAka
         public bool CanTransitionTo(int nextStateId)
         {
             return true;
+        }
+
+        private void TryRegisterExecutionSkillKill(PlayerContext ctx, bool wasBossExecution)
+        {
+            if (ctx.UltimateGauge != null && ctx.UltimateGauge.IsUltimateActive && !wasBossExecution)
+            {
+                return;
+            }
+
+            StageRankGameplayBinder rankGameplayBinder = UnityEngine.Object.FindFirstObjectByType<StageRankGameplayBinder>();
+            if (rankGameplayBinder == null)
+            {
+                return;
+            }
+
+            rankGameplayBinder.RegisterSkillKill();
         }
 
         private static void PerformTeleportBehind(PlayerContext ctx, Transform enemy)

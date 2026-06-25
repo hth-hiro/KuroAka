@@ -26,9 +26,9 @@ namespace KuroAka
 
         public void OnPoolGet()
         {
-            m_health.ResetHealth();
             m_controller.ResetForSpawn();
-            m_controller.ForceState(EnemyStateId.Idle);
+            m_health.ResetHealth();
+            m_controller.ForceState(m_controller.GetSpawnStateId());
         }
 
         public void OnPoolRelease()

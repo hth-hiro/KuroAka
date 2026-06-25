@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace KuroAka
 {
@@ -15,6 +16,7 @@ namespace KuroAka
         [Header("Ammo")]
         [SerializeField] private int m_totalDaggers = 6;
         [SerializeField] private int m_startAmmo = 6;
+        [SerializeField] private float m_autoReloadDelay = 0.2f;
 
         [Header("Fire")]
         [SerializeField] private float m_fireCooldown = 0.15f;
@@ -28,9 +30,11 @@ namespace KuroAka
         [SerializeField] private float m_spawnDownOffset = 0.18f;
 
         [Header("Recall")]
-        [SerializeField] private float m_recallMinSpeed = 8f;
-        [SerializeField] private float m_recallMaxSpeed = 30f;
-        [SerializeField] private float m_recallMaxDuration = 1.2f;
+        [Tooltip("재장전 시 단검이 돌아올 위치. 플레이어 자식 Transform을 할당하세요.")]
+        [SerializeField] private Transform m_recallArrivalPoint;
+        [FormerlySerializedAs("m_recallMaxDuration")]
+        [Tooltip("재장전 시간(초). 모든 단검이 이 시간 동안 선형 이동 후 동시 도착합니다.")]
+        [SerializeField] private float m_recallDuration = 1.2f;
         [SerializeField] private float m_recallArrivalDistance = 0.25f;
 
         [Header("Melee")]
@@ -57,13 +61,23 @@ namespace KuroAka
         private Collider[] m_ownerColliders;
         private float m_nextFireTime;
         private float m_nextMeleeTime;
+        private float m_charmAttackSpeedMultiplier = 1f;
 
         public event Action<int, int> OnAmmoChanged;
 
         public int TotalDaggers => m_totalDaggers;
         public int CurrentAmmo => m_stashed.Count;
+        public bool IsAmmoEmpty => m_stashed.Count <= 0;
+        public float AutoReloadDelay => Mathf.Max(0f, m_autoReloadDelay);
         public float Damage => m_damage;
-        public float AttackRate => 1f / Mathf.Max(0.001f, m_fireCooldown);
+        public float AttackRate => 1f / Mathf.Max(0.001f, EffectiveFireCooldown);
+
+        public void SetCharmAttackSpeedMultiplier(float multiplier)
+        {
+            m_charmAttackSpeedMultiplier = Mathf.Max(0.01f, multiplier);
+        }
+
+        private float EffectiveFireCooldown => m_fireCooldown / m_charmAttackSpeedMultiplier;
 
         private void Awake()
         {
@@ -103,7 +117,6 @@ namespace KuroAka
             dagger.Fire(
                 ownerCombat: this,
                 ownerObject: gameObject,
-                ownerColliders: m_ownerColliders,
                 spawnPos: spawnPos,
                 direction: forward.normalized,
                 speed: m_projectileSpeed,
@@ -112,8 +125,9 @@ namespace KuroAka
                 headshotDamageMultiplier: m_daggerHeadshotDamageMultiplier
             );
 
-            m_nextFireTime = Time.time + Mathf.Max(0.001f, m_fireCooldown);
+            m_nextFireTime = Time.time + Mathf.Max(0.001f, EffectiveFireCooldown);
             NotifyAmmoChanged();
+            BossPlayerThreatSignals.NotifyThreat();
             return true;
         }
 
@@ -156,6 +170,13 @@ namespace KuroAka
                     continue;
                 }
 
+                EliteTeleportMarker teleportMarker = hitCollider.GetComponent<EliteTeleportMarker>();
+                if (teleportMarker != null)
+                {
+                    teleportMarker.NotifyMeleeHit(gameObject);
+                    continue;
+                }
+
                 Damageable damageable = hitCollider.GetComponentInParent<Damageable>();
                 if (damageable == null || !damageable.IsAlive)
                 {
@@ -179,7 +200,8 @@ namespace KuroAka
 
             float meleeCastTime = Mathf.Max(0f, m_meleeCastTime);
             float meleeCooldown = Mathf.Max(0.001f, m_meleeCooldown);
-            m_nextMeleeTime = Time.time + meleeCastTime + meleeCooldown;
+            float scaledMeleeDelay = (meleeCastTime + meleeCooldown) / m_charmAttackSpeedMultiplier;
+            m_nextMeleeTime = Time.time + scaledMeleeDelay;
             return true;
         }
 
@@ -200,7 +222,8 @@ namespace KuroAka
                 return false;
             }
 
-            float maxDuration = Mathf.Max(0.05f, m_recallMaxDuration);
+            float duration = Mathf.Max(0.05f, m_recallDuration);
+            Transform arrivalPoint = ResolveRecallArrivalPoint();
 
             for (int i = 0; i < m_active.Count; i++)
             {
@@ -211,10 +234,8 @@ namespace KuroAka
                 }
 
                 dagger.BeginRecall(
-                    target: transform,
-                    minSpeed: m_recallMinSpeed,
-                    maxSpeed: m_recallMaxSpeed,
-                    maxDuration: maxDuration,
+                    arrivalPoint: arrivalPoint,
+                    duration: duration,
                     arrivalDistance: m_recallArrivalDistance
                 );
             }
@@ -302,6 +323,11 @@ namespace KuroAka
         private void NotifyAmmoChanged()
         {
             OnAmmoChanged?.Invoke(CurrentAmmo, TotalDaggers);
+        }
+
+        private Transform ResolveRecallArrivalPoint()
+        {
+            return m_recallArrivalPoint != null ? m_recallArrivalPoint : transform;
         }
 
         private void ComputeMeleeBoxPose(Camera aimCamera, out Vector3 center, out Quaternion rotation, out Vector3 halfExtents)

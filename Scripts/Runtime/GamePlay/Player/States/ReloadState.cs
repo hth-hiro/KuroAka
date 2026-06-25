@@ -10,7 +10,14 @@ namespace KuroAka
         {
             KuLogger.Log("[Player] Enter Reload");
             owner.Animator.SetTrigger(s_reloadTrigger);
-            owner.Combat.TryStartReload();
+            if (owner.Combat.TryStartReload())
+            {
+                PlayerPassiveSkillController controller = PlayerPassiveSkillController.Instance;
+                if (controller != null)
+                {
+                    controller.OnReloadTriggered();
+                }
+            }
         }
 
         public void OnUpdate(PlayerContext owner)

@@ -39,6 +39,7 @@ namespace KuroAka
                 Damageable fromRay = rayHit.collider.GetComponentInParent<Damageable>();
                 if (fromRay != null
                     && fromRay.IsAlive
+                    && !IsBossFinaleUntargetable(fromRay)
                     && HasLineOfSight(worldRay.origin, GetAnchorPoint(fromRay.transform, config.AimLockAnchorOffset), fromRay.transform, config))
                 {
                     target = fromRay;
@@ -69,6 +70,11 @@ namespace KuroAka
 
                 Damageable candidateDamageable = candidateCollider.GetComponentInParent<Damageable>();
                 if (candidateDamageable == null || !candidateDamageable.IsAlive)
+                {
+                    continue;
+                }
+
+                if (IsBossFinaleUntargetable(candidateDamageable))
                 {
                     continue;
                 }
@@ -111,6 +117,17 @@ namespace KuroAka
             target = bestDamageable;
             hitCollider = bestCollider;
             return bestDamageable != null;
+        }
+
+        private static bool IsBossFinaleUntargetable(Damageable damageable)
+        {
+            EnemyController enemyController = damageable.GetComponentInParent<EnemyController>();
+            if (enemyController == null)
+            {
+                return false;
+            }
+
+            return enemyController.IsBossFinaleUntargetable();
         }
 
         private static float GetLockRadius(ExecutionConfig config, ExecutionLockMode lockMode)

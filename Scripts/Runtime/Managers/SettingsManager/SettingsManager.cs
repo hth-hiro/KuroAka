@@ -6,6 +6,12 @@ using UnityEngine.InputSystem;
 
 namespace KuroAka
 {
+    public enum RebindResultType
+    {
+        Success,
+        DuplicateBinding
+    }
+
     public interface IAudioSettingsApplier
     {
         void Apply(AudioSettingsData settings);
@@ -237,6 +243,13 @@ namespace KuroAka
             Save();
         }
 
+        public void ResetCrosshairSettingsToDefault()
+        {
+            CrosshairDefaults.ApplyTo(Play);
+            ApplyPlay();
+            Save();
+        }
+
         public string GetBindingDisplayString(string actionName, int bindingIndex)
         {
             return GetBindingDisplayString(actionName, string.Empty, bindingIndex);
@@ -307,23 +320,37 @@ namespace KuroAka
             return true;
         }
 
-        public bool StartInteractiveRebind(string actionName, int bindingIndex, Action onCanceled, Action onCompleted)
+        public bool StartInteractiveRebind(string actionName, int bindingIndex, Action onCanceled, Action<RebindResultType> onCompleted)
         {
             return StartInteractiveRebind(actionName, string.Empty, bindingIndex, onCanceled, onCompleted);
         }
 
-        public bool StartInteractiveRebind(string actionName, string bindingId, int fallbackBindingIndex, Action onCanceled, Action onCompleted)
+        public bool StartInteractiveRebind(string actionName, string bindingId, int fallbackBindingIndex, Action onCanceled, Action<RebindResultType> onCompleted)
         {
-            if (m_rebindingOperation != null) return false;
+            if (m_rebindingOperation != null)
+            {
+                return false;
+            }
 
             InputAction action = GetGameplayAction(actionName);
-            if (action == null) return false;
+            if (action == null)
+            {
+                return false;
+            }
 
             int bindingIndex = ResolveBindingIndex(action, bindingId, fallbackBindingIndex);
-            if (!IsValidBindingIndex(action, bindingIndex)) return false;
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return false;
+            }
 
             InputBinding binding = action.bindings[bindingIndex];
-            if (binding.isComposite) return false;
+            if (binding.isComposite)
+            {
+                return false;
+            }
+
+            string previousOverridePath = binding.overridePath;
 
             action.Disable();
 
@@ -340,12 +367,22 @@ namespace KuroAka
                 })
                 .OnComplete(operation =>
                 {
-                    UpdateBindingOverrideData(action, bindingIndex);
+                    RebindResultType resultType = RebindResultType.Success;
+                    if (HasDuplicateBinding(action, bindingIndex))
+                    {
+                        RestoreBindingOverride(action, bindingIndex, previousOverridePath);
+                        resultType = RebindResultType.DuplicateBinding;
+                    }
+                    else
+                    {
+                        UpdateBindingOverrideData(action, bindingIndex);
+                        Save();
+                    }
+
                     action.Enable();
-                    Save();
                     operation.Dispose();
                     m_rebindingOperation = null;
-                    onCompleted?.Invoke();
+                    onCompleted?.Invoke(resultType);
                 });
 
             rebind.WithMagnitudeHavingToBeGreaterThan(0.2f);
@@ -424,6 +461,34 @@ namespace KuroAka
             Graphics.TargetFrameRate = targetFrameRate;
         }
 
+        public Vector2Int GetPrimaryDisplayNativeResolution()
+        {
+            Resolution[] resolutions = Screen.resolutions;
+            if (resolutions != null && resolutions.Length > 0)
+            {
+                Resolution bestResolution = resolutions[0];
+                for (int i = 1; i < resolutions.Length; i++)
+                {
+                    Resolution candidateResolution = resolutions[i];
+                    if (candidateResolution.width > bestResolution.width
+                        || (candidateResolution.width == bestResolution.width && candidateResolution.height > bestResolution.height))
+                    {
+                        bestResolution = candidateResolution;
+                    }
+                }
+
+                return new Vector2Int(bestResolution.width, bestResolution.height);
+            }
+
+            Resolution currentResolution = Screen.currentResolution;
+            if (currentResolution.width > 0 && currentResolution.height > 0)
+            {
+                return new Vector2Int(currentResolution.width, currentResolution.height);
+            }
+
+            return new Vector2Int(Graphics.ResolutionWidth, Graphics.ResolutionHeight);
+        }
+
         public void SetMasterVolume(float value)
         {
             Audio.MasterVolume = Mathf.Clamp01(value);
@@ -489,6 +554,11 @@ namespace KuroAka
             Play.UseCenterDot = value;
         }
 
+        public void SetCenterDotShape(PlaySettingsData.CenterDotShapeOption value)
+        {
+            Play.CenterDotShape = value;
+        }
+
         public void SetCenterDotSize(float value)
         {
             Play.CenterDotSize = Mathf.Max(0.0f, value);
@@ -506,13 +576,7 @@ namespace KuroAka
                 return new Vector2Int(graphics.ResolutionWidth, graphics.ResolutionHeight);
             }
 
-            Resolution currentResolution = Screen.currentResolution;
-            if (currentResolution.width > 0 && currentResolution.height > 0)
-            {
-                return new Vector2Int(currentResolution.width, currentResolution.height);
-            }
-
-            return new Vector2Int(graphics.ResolutionWidth, graphics.ResolutionHeight);
+            return GetPrimaryDisplayNativeResolution();
         }
 
         private bool UsesDisplayResolution(FullScreenMode fullscreenMode)
@@ -612,6 +676,82 @@ namespace KuroAka
         private bool IsValidBindingIndex(InputAction action, int bindingIndex)
         {
             return action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count;
+        }
+
+        private bool HasDuplicateBinding(InputAction targetAction, int targetBindingIndex)
+        {
+            if (!IsValidBindingIndex(targetAction, targetBindingIndex))
+            {
+                return false;
+            }
+
+            string targetBindingPath = GetEffectiveBindingPath(targetAction.bindings[targetBindingIndex]);
+            if (string.IsNullOrWhiteSpace(targetBindingPath))
+            {
+                return false;
+            }
+
+            InputActionMap gameplayMap = GetGameplayActionMap();
+            if (gameplayMap == null)
+            {
+                return false;
+            }
+
+            foreach (InputAction action in gameplayMap.actions)
+            {
+                for (int i = 0; i < action.bindings.Count; i++)
+                {
+                    if (action == targetAction && i == targetBindingIndex)
+                    {
+                        continue;
+                    }
+
+                    InputBinding binding = action.bindings[i];
+                    if (binding.isComposite)
+                    {
+                        continue;
+                    }
+
+                    string candidateBindingPath = GetEffectiveBindingPath(binding);
+                    if (string.IsNullOrWhiteSpace(candidateBindingPath))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(targetBindingPath, candidateBindingPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private string GetEffectiveBindingPath(InputBinding binding)
+        {
+            if (!string.IsNullOrWhiteSpace(binding.overridePath))
+            {
+                return binding.overridePath;
+            }
+
+            return binding.path;
+        }
+
+        private void RestoreBindingOverride(InputAction action, int bindingIndex, string previousOverridePath)
+        {
+            if (!IsValidBindingIndex(action, bindingIndex))
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(previousOverridePath))
+            {
+                action.RemoveBindingOverride(bindingIndex);
+                return;
+            }
+
+            action.ApplyBindingOverride(bindingIndex, previousOverridePath);
         }
 
         private void UpdateBindingOverrideData(InputAction action, int bindingIndex)

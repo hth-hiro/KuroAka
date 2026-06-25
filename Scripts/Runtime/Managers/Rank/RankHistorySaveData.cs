@@ -13,8 +13,42 @@ namespace KuroAka
     public class StageRankHistoryData
     {
         public string StageId;
-        public RankSavedRecordData RecentRecord;
+        public List<RankSavedRecordData> RecentRecords = new List<RankSavedRecordData>();
         public RankSavedRecordData BestRecord;
+        public BestMetricSummaryData BestMetrics;
+        public RankSavedRecordData RecentRecord;
+    }
+
+    [Serializable]
+    public class BestMetricSummaryData
+    {
+        public int BestTotalScore;
+        public string BestTotalGrade;
+        public int BestHeadshotKills;
+        public int BestSkillKills;
+        public int BestMaxCombo;
+        public int BestAerialKills;
+        public float BestClearTime;
+
+        public BestMetricSummaryData()
+        {
+        }
+
+        public BestMetricSummaryData(BestMetricSummaryData source)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            BestTotalScore = source.BestTotalScore;
+            BestTotalGrade = source.BestTotalGrade;
+            BestHeadshotKills = source.BestHeadshotKills;
+            BestSkillKills = source.BestSkillKills;
+            BestMaxCombo = source.BestMaxCombo;
+            BestAerialKills = source.BestAerialKills;
+            BestClearTime = source.BestClearTime;
+        }
     }
 
     [Serializable]

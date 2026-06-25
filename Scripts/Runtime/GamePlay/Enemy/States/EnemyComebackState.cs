@@ -18,6 +18,18 @@
                 return;
             }
 
+            if (owner.Controller.ShouldForceEliteChase())
+            {
+                owner.Controller.RequestState(EnemyStateId.Chase);
+                return;
+            }
+
+            if (owner.Controller.HasNearbyEngagedAlly())
+            {
+                owner.Controller.EnterCombatFromAllyAlert();
+                return;
+            }
+
             if (owner.Controller.IsTargetInDetectRange())
             {
                 owner.Controller.RequestState(EnemyStateId.Chase);

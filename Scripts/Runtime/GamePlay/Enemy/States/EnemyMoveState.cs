@@ -17,9 +17,55 @@
                 return;
             }
 
+            if (owner.Controller.IsPassiveNeutralized)
+            {
+                return;
+            }
+
+            if (owner.Controller.TryEnterBossGroggyStateIfNeeded())
+            {
+                return;
+            }
+
+            if (owner.Controller.IsBossMovePatternActive())
+            {
+                if (!owner.Controller.TickBossMovePattern())
+                {
+                    return;
+                }
+
+                if (owner.Controller.ShouldBlockBossCombatLogic())
+                {
+                    owner.Controller.TryEnterBossGroggyStateIfNeeded();
+                    return;
+                }
+
+                owner.Controller.RequestBossCombatIdle();
+                return;
+            }
+
+            if (owner.Controller.IsTargetLostForChase())
+            {
+                owner.Controller.RequestState(EnemyStateId.Comeback);
+                return;
+            }
+
             bool moveFinished = owner.Controller.TickMoveState();
+
             if (!moveFinished)
             {
+                return;
+            }
+
+            if (owner.Controller.IsTargetLostForChase())
+            {
+                owner.Controller.RequestState(EnemyStateId.Comeback);
+                return;
+            }
+
+            if (owner.Controller.IsBossMode())
+            {
+                owner.Controller.RequestBossCombatIdle();
                 return;
             }
 
@@ -34,6 +80,7 @@
 
         public void OnExit(EnemyContext owner)
         {
+            owner.Controller.NotifyMoveStateExited();
             EnemyNavMeshGuards.SetStopped(owner.Agent, false);
         }
 

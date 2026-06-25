@@ -62,6 +62,22 @@ namespace KuroAka
             NotifyHealthChanged();
         }
 
+        public void ConfigureMaxHealth(float maxHealth, bool refillToFull)
+        {
+            m_maxHealth = Mathf.Max(1f, maxHealth);
+            if (refillToFull)
+            {
+                m_currentHealth = m_maxHealth;
+                m_isAlive = true;
+            }
+            else
+            {
+                m_currentHealth = Mathf.Min(m_currentHealth, m_maxHealth);
+            }
+
+            NotifyHealthChanged();
+        }
+
         private void NotifyHealthChanged()
         {
             OnHealthChanged?.Invoke(m_currentHealth, m_maxHealth);
